@@ -26,3 +26,12 @@
 - **Change needed:** Install `apps/ai/requirements.txt` (which includes CPU-only PyTorch via `--extra-index-url https://download.pytorch.org/whl/cpu`) instead of `apps/ai/requirements-wave0.txt` so Wave 1 ML/RAG tests run in CI.
 - **Reason / blocker:** Agent C does not own `.github/workflows/ci.yml`; new Wave 1 modules/tests require `numpy`, `pandas`, `scikit-learn`, `drain3`, `qdrant-client`, `rank-bm25`, `mlflow-skinny`, `prophet`, `sentence-transformers`, and CPU-only `torch`.
 - **Impact:** CI `python-checks` job only. No schema or API contract changes.
+
+### [REQ-002] Add `--org-id` argument to `scripts/ingest_knowledge.py`
+- **From:** Agent C
+- **Date:** 2026-12-23
+- **Status:** open
+- **Target contract:** `scripts/ingest_knowledge.py`
+- **Change needed:** Add `--org-id` CLI flag (default `org-default`) and pass `org_id=args.org_id` to `store.upsert_chunks(...)` and `store.search(...)`.
+- **Reason / blocker:** Wave 2 hardened `KnowledgeStore.upsert_chunks` and `KnowledgeStore.search` to require mandatory `org_id` for strict multi-tenant Qdrant isolation. `scripts/ingest_knowledge.py` is outside Agent C's owned folders.
+- **Impact:** CLI script only; zero API/schema contract changes.
