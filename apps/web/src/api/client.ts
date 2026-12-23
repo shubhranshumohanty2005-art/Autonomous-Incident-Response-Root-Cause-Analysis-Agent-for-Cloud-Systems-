@@ -6,6 +6,8 @@ import {
   type Action,
   type ApiError,
   type ApiKey,
+  type ApproveActionPayload,
+  type AuditChainVerifyResponse,
   type AuditLog,
   type AuthSessionResponse,
   type ChatSendResponse,
@@ -20,12 +22,15 @@ import {
   type KnowledgeSearchResponse,
   type ListActionsParams,
   type ListIncidentsParams,
+  type OrganizationSummary,
   type OverviewMetrics,
   type PaginatedResponse,
   type Postmortem,
   type Role,
   type Service,
   type TopologyResponse,
+  type TotpConfirmResponse,
+  type TotpSetupResponse,
   type TrustedDevice,
   type User,
   type VerifyOtpResponse,
@@ -45,10 +50,11 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const csrfToken = useAuthStore.getState().csrfToken;
   const headers = new Headers(init.headers);
+  const method = (init.method ?? 'GET').toUpperCase();
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (csrfToken && init.method && init.method !== 'GET' && init.method !== 'HEAD') {
+  if (csrfToken && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
     headers.set('X-CSRF-Token', csrfToken);
   }
 
@@ -193,11 +199,12 @@ export const apiClient = {
     );
   },
 
-  async approveAction(id: string): Promise<Action> {
-    const email = useAuthStore.getState().user?.email ?? 'operator@opspilot.local';
-    if (env.useMocks) return mockAdapter.approveAction(id, email);
+  async approveAction(id: string, payload?: ApproveActionPayload): Promise<Action> {
+    const email = useAuthStore.getState().user?.email ?? 'approver@opspilot.local';
+    if (env.useMocks) return mockAdapter.approveAction(id, email, payload);
     const res = await request<{ action: Action }>(`/actions/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
+      body: JSON.stringify(payload ?? {}),
     });
     return res.action;
   },
@@ -344,5 +351,46 @@ export const apiClient = {
   async revokeTrustedDevice(id: string): Promise<TrustedDevice[]> {
     if (env.useMocks) return mockAdapter.revokeTrustedDevice(id);
     return [];
+  },
+
+  // TOTP Authenticator & Recovery Codes
+  async setupTotp(): Promise<TotpSetupResponse> {
+    if (env.useMocks) return mockAdapter.setupTotp();
+    return request<TotpSetupResponse>('/auth/totp/setup', { method: 'POST' });
+  },
+
+  async confirmTotp(code: string): Promise<TotpConfirmResponse> {
+    if (env.useMocks) return mockAdapter.confirmTotp(code);
+    return request<TotpConfirmResponse>('/auth/totp/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  async verifyTotp(code: string): Promise<{ valid: boolean }> {
+    if (env.useMocks) return mockAdapter.verifyTotp(code);
+    return request<{ valid: boolean }>('/auth/totp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  async verifyTotpRecovery(code: string): Promise<{ valid: boolean }> {
+    if (env.useMocks) return { valid: code.trim().length > 0 };
+    return request<{ valid: boolean }>('/auth/totp/recovery', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  // Audit Chain Verification & Org Context
+  async verifyAuditChain(): Promise<AuditChainVerifyResponse> {
+    if (env.useMocks) return mockAdapter.verifyAuditChain();
+    return request<AuditChainVerifyResponse>('/audit/verify');
+  },
+
+  async getOrganization(): Promise<OrganizationSummary> {
+    if (env.useMocks) return mockAdapter.getOrganization();
+    return request<OrganizationSummary>('/org');
   },
 };

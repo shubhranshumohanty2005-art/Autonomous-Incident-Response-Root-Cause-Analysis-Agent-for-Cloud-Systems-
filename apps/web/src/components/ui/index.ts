@@ -14,3 +14,4 @@ export { ToastContainer } from './Toast';
 export { KillSwitchBanner } from './KillSwitchBanner';
 export { MockBanner } from './MockBanner';
 export { CommandPalette } from './CommandPalette';
+export { SafeMarkdown, type SafeMarkdownProps } from './SafeMarkdown';
