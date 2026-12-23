@@ -1,0 +1,83 @@
+"""Tests for internal FastAPI knowledge search endpoint authentication and contract."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app, bootstrap_knowledge_store
+from app.rag.embed import OfflineTestEmbedder
+from app.rag.retrieve import KnowledgeStore
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+KNOWLEDGE_DIR = REPO_ROOT / "knowledge"
+
+
+def test_internal_knowledge_search_auth_and_response_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = KnowledgeStore(
+        url=":memory:",
+        collection_name="test_api_rag",
+        embedder=OfflineTestEmbedder(),
+    )
+    count = bootstrap_knowledge_store(store, KNOWLEDGE_DIR)
+    assert count > 0
+    app.state.knowledge_store = store
+    client = TestClient(app)
+
+    # Fails closed when token env var is absent
+    monkeypatch.delenv("INTERNAL_SERVICE_TOKEN", raising=False)
+    r_unconfigured = client.post("/internal/knowledge/search", json={"query": "checkout timeout"})
+    assert r_unconfigured.status_code == 503
+
+    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "test-secret-token-123")
+
+    # Missing header -> 401
+    r_missing = client.post("/internal/knowledge/search", json={"query": "checkout timeout"})
+    assert r_missing.status_code == 401
+
+    # Wrong token -> 401
+    r_bad = client.post(
+        "/internal/knowledge/search",
+        headers={"Authorization": "Bearer wrong-token"},
+        json={"query": "checkout timeout"},
+    )
+    assert r_bad.status_code == 401
+
+    # Valid token -> cited results matching KnowledgeSearchResponseSchema
+    r_ok = client.post(
+        "/internal/knowledge/search",
+        headers={"Authorization": "Bearer test-secret-token-123"},
+        json={"query": "checkout upstream timeout rollback", "service": "checkout", "topK": 3},
+    )
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert set(body.keys()) == {"query", "citations", "noRelevantMatch"}
+    assert body["noRelevantMatch"] is False
+    assert 1 <= len(body["citations"]) <= 3
+    for cite in body["citations"]:
+        assert set(cite.keys()) == {
+            "chunkId",
+            "docId",
+            "title",
+            "heading",
+            "sourcePath",
+            "excerpt",
+            "score",
+        }
+        assert "::c" in cite["chunkId"]
+
+    # Irrelevant query -> noRelevantMatch=True
+    r_miss = client.post(
+        "/internal/knowledge/search",
+        headers={"Authorization": "Bearer test-secret-token-123"},
+        json={"query": "quantum banana volcano astrophysics", "topK": 3},
+    )
+    assert r_miss.status_code == 200
+    miss_body = r_miss.json()
+    assert miss_body["noRelevantMatch"] is True
+    assert miss_body["citations"] == []
+
+    # Clean up test override
+    app.state.knowledge_store = None

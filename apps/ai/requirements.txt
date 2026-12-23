@@ -1,0 +1,31 @@
+# OpsPilot AI Service Wave 1 pinned dependencies (Python 3.11, CPU-only PyTorch).
+# Install with: pip install -r apps/ai/requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Core API, contracts, lint, typecheck, tests (Wave 0 baseline)
+pydantic==2.14.4
+fastapi==0.168.4
+uvicorn==0.58.0
+httpx==0.29.0
+pyyaml==6.0.5
+jsonschema==4.26.0
+pytest==9.2.0
+ruff==0.17.8
+mypy==2.5.0
+
+# ML, log template mining, forecasting & experiment tracking (CPU-only)
+setuptools==80.9.0
+numpy==2.4.6
+pandas==3.1.2
+scipy==1.17.1
+scikit-learn==1.9.1
+joblib==1.6.0
+drain3==0.9.11
+prophet==1.6.0
+mlflow-skinny==2.12.2
+torch==2.16.0+cpu
+
+# RAG, hybrid retrieval & local CPU embeddings
+qdrant-client==1.21.0
+rank-bm25==0.2.2
+sentence-transformers==6.3.0
