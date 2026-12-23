@@ -1,12 +1,13 @@
-.PHONY: setup up up-obs down mock seed chaos test eval lint typecheck
+.PHONY: setup up up-obs down mock seed chaos test eval lint typecheck typecheck-ai
 
 PROFILE ?= core
 SCENARIO ?= bad_deploy
+PYTHON_BIN ?= $(shell if [ -x apps/ai/.venv/Scripts/python.exe ]; then echo apps/ai/.venv/Scripts/python.exe; elif [ -x apps/ai/.venv/bin/python ]; then echo apps/ai/.venv/bin/python; else echo python3; fi)
 
 setup:
-	pnpm install
-	py -3.11 -m venv apps/ai/.venv
-	apps/ai/.venv/Scripts/pip install -r apps/ai/requirements-wave0.txt
+	pnpm install --frozen-lockfile
+	python3.11 -m venv apps/ai/.venv || py -3.11 -m venv apps/ai/.venv
+	$(PYTHON_BIN) -m pip install -r apps/ai/requirements-wave0.txt
 
 up:
 	docker compose --profile $(PROFILE) up -d
@@ -21,22 +22,30 @@ mock:
 	pnpm mock:server
 
 seed:
-	@echo "Seed script wired by Agent D in Wave 1 (scripts/seed.ts)."
+	pnpm seed
 
 chaos:
-	@echo "Run chaos scenario $(SCENARIO) after Agent D completes demo/chaos/$(SCENARIO) in Wave 1."
+	@echo "Use demo/chaos/$(SCENARIO)/start.(sh|ps1) and stop.(sh|ps1)"
 
 lint:
 	pnpm lint
-	pnpm lint:ai
+	$(PYTHON_BIN) -m ruff check apps/ai
+
+typecheck-ai:
+	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
+		docker run --rm -v "$(CURDIR)/apps/ai:/workspace/apps/ai:ro" -v opspilot-mypy-cache:/tmp/mypy-cache -w /workspace/apps/ai python:3.11-slim \
+			sh -c "pip install -q --no-cache-dir pydantic==2.14.4 fastapi==0.168.4 mypy==2.5.0 types-PyYAML types-jsonschema && mypy --cache-dir /tmp/mypy-cache app"; \
+	else \
+		$(PYTHON_BIN) -m mypy apps/ai/app; \
+	fi
 
 typecheck:
 	pnpm typecheck
-	pnpm typecheck:ai
+	$(MAKE) typecheck-ai
 
 test:
 	pnpm test
-	pnpm test:ai
+	$(PYTHON_BIN) -m pytest apps/ai/tests
 
 eval:
-	@echo "Evaluation runner wired by Agent D in Wave 2 (eval/runner/)."
+	@echo "Run evaluation suite via eval/runner after Wave 2."

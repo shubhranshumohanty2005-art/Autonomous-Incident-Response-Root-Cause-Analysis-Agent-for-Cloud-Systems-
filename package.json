@@ -16,7 +16,7 @@
     "test": "pnpm -r --if-present test",
     "test:ai": "apps/ai/.venv/Scripts/python.exe -m pytest apps/ai/tests",
     "lint:ai": "apps/ai/.venv/Scripts/python.exe -m ruff check apps/ai",
-    "typecheck:ai": "apps/ai/.venv/Scripts/python.exe -m mypy apps/ai/app",
+    "typecheck:ai": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1 -Task typecheck-ai",
     "mock:server": "pnpm --filter @opspilot/shared mock:server",
     "schemas:export": "pnpm --filter @opspilot/shared schemas:export",
     "clean": "pnpm -r --if-present clean"

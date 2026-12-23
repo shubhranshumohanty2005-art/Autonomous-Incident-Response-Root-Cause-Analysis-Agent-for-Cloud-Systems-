@@ -31,13 +31,16 @@ cp .env.example .env
 # 2. Install dependencies & Python 3.11 venv (Windows PowerShell)
 .\scripts\dev.ps1 -Task setup
 
-# 3. Run lint, typecheck, and contract tests (TS Zod <-> Python Pydantic)
+# 3. Run lint, typecheck (includes Dockerized mypy on Windows), and contract tests
 .\scripts\dev.ps1 -Task lint
 .\scripts\dev.ps1 -Task typecheck
 .\scripts\dev.ps1 -Task test
 
 # 4. Start the contract mock server on http://localhost:4010
 .\scripts\dev.ps1 -Task mock
+```
+
+> **Windows note:** `scripts/dev.ps1` dynamically locates a working `pnpm` (preferring `npm config get prefix` before falling back to `PATH`) and runs `mypy` inside `python:3.11-slim` Docker if available so Windows Smart App Control DLL policies do not block strict Python type checking.
 ```
 
 ## Key Docs
