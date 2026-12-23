@@ -15,10 +15,11 @@ DEFAULT_MAX_EXCERPT_CHARS = 360
 
 
 class KnowledgeSearchRequest(BaseModel):
-    """Matches @opspilot/shared KnowledgeSearchRequestSchema."""
+    """Matches @opspilot/shared KnowledgeSearchRequestSchema with mandatory orgId."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
+    orgId: str = Field(min_length=1, max_length=128)
     query: str = Field(min_length=2, max_length=500)
     service: str | None = Field(default=None, max_length=64)
     topK: int = Field(default=5, ge=1, le=20)

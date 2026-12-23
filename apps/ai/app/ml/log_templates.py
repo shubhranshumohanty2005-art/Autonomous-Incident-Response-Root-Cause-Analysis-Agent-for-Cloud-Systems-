@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -112,11 +114,15 @@ class LogTemplateMiner:
         self,
         *,
         persist_path: str | Path | None = None,
+        org_id: str = "org-default",
+        service: str = "default",
         sim_th: float = 0.45,
         depth: int = 4,
         max_children: int = 100,
         max_clusters: int = 1024,
     ) -> None:
+        self.org_id = org_id.strip() or "org-default"
+        self.service = service.strip() or "default"
         self.persist_path = Path(persist_path) if persist_path is not None else None
         config = build_drain3_config(
             sim_th=sim_th,
@@ -270,3 +276,72 @@ class LogTemplateMiner:
             (cid, self._template_strings.get(cid, ""), count)
             for cid, count in self._template_counts.most_common(limit)
         ]
+
+
+_SAFE_KEY_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
+def _safe_segment(raw: str) -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        raise ValueError("Drain3 scope segment cannot be blank")
+    sanitized = _SAFE_KEY_RE.sub("_", cleaned)[:48].strip("._") or "scope"
+    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:8]
+    return f"{sanitized}-{digest}"
+
+
+class LogTemplateMinerRegistry:
+    """Multi-tenant registry isolating Drain3 cluster state by ``(org_id, service)``."""
+
+    def __init__(
+        self,
+        *,
+        state_dir: str | Path | None = None,
+        sim_th: float = 0.45,
+        depth: int = 4,
+        max_children: int = 100,
+        max_clusters: int = 1024,
+    ) -> None:
+        self.state_dir = Path(state_dir) if state_dir is not None else None
+        self._sim_th = sim_th
+        self._depth = depth
+        self._max_children = max_children
+        self._max_clusters = max_clusters
+        self._miners: dict[tuple[str, str], LogTemplateMiner] = {}
+
+    def _state_path(self, org_id: str, service: str) -> Path | None:
+        if self.state_dir is None:
+            return None
+        return self.state_dir / _safe_segment(org_id) / _safe_segment(service) / "drain3_state.json"
+
+    def get(self, *, org_id: str, service: str) -> LogTemplateMiner:
+        """Return the isolated ``LogTemplateMiner`` strictly scoped to ``(org_id, service)``."""
+        clean_org = org_id.strip()
+        clean_service = service.strip()
+        if not clean_org or not clean_service:
+            raise ValueError("Both org_id and service are required for Drain3 state isolation")
+        key = (clean_org, clean_service)
+        miner = self._miners.get(key)
+        if miner is None:
+            miner = LogTemplateMiner(
+                persist_path=self._state_path(clean_org, clean_service),
+                org_id=clean_org,
+                service=clean_service,
+                sim_th=self._sim_th,
+                depth=self._depth,
+                max_children=self._max_children,
+                max_clusters=self._max_clusters,
+            )
+            self._miners[key] = miner
+        return miner
+
+    def save_all(self) -> list[Path]:
+        """Persist every active ``(org_id, service)`` miner whose state directory is configured."""
+        saved: list[Path] = []
+        for miner in self._miners.values():
+            if miner.persist_path is not None:
+                saved.append(miner.save_state())
+        return saved
+
+    def keys(self) -> list[tuple[str, str]]:
+        return sorted(self._miners.keys())

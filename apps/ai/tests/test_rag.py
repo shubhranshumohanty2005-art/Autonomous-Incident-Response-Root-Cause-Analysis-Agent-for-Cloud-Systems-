@@ -77,12 +77,17 @@ def test_qdrant_memory_hybrid_search_real_citations_and_no_hit() -> None:
     assert len(all_chunks) > 10
     real_chunk_ids = {c.chunk_id for c in all_chunks}
 
-    indexed = store.upsert_chunks(all_chunks)
+    indexed = store.upsert_chunks(all_chunks, org_id="org-default")
     assert indexed == len(all_chunks)
-    assert store.count() == len(all_chunks)
+    assert store.count(org_id="org-default") == len(all_chunks)
 
     # Filtered hybrid query
-    hits = store.search("checkout upstream timeout rollback", service="checkout", top_k=3)
+    hits = store.search(
+        "checkout upstream timeout rollback",
+        org_id="org-default",
+        service="checkout",
+        top_k=3,
+    )
     assert len(hits) >= 1
     assert "checkout" in hits[0].services
     citations, no_hit = build_citations(hits, min_score=0.25, top_k=3)
@@ -93,12 +98,21 @@ def test_qdrant_memory_hybrid_search_real_citations_and_no_hit() -> None:
         assert 0.0 <= cite.score <= 1.0
 
     # Kind filter works
-    pm_hits = store.search("checkout timeout regression", kind="postmortem", top_k=3)
+    pm_hits = store.search(
+        "checkout timeout regression",
+        org_id="org-default",
+        kind="postmortem",
+        top_k=3,
+    )
     assert pm_hits
     assert all(h.kind == "postmortem" for h in pm_hits)
 
     # Unrelated query yields explicit noRelevantMatch=True and zero citations
-    bad_hits = store.search("quantum banana recipes astrophysics volcano", top_k=3)
+    bad_hits = store.search(
+        "quantum banana recipes astrophysics volcano",
+        org_id="org-default",
+        top_k=3,
+    )
     resp = format_search_response(
         "quantum banana recipes astrophysics volcano",
         bad_hits,
