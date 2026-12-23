@@ -9,7 +9,7 @@
 ### [REQ-XXX] <Short Title>
 - **From:** Agent <A|B|C|D>
 - **Date:** YYYY-MM-DD
-- **Status:** pending | approved | rejected | merged
+- **Status:** merged | approved | rejected | merged
 - **Target contract:** <file path / endpoint / socket event / schema>
 - **Change needed:** <exact fields/types/semantics>
 - **Reason / blocker:** <why current contract is insufficient>
@@ -21,7 +21,7 @@
 ### [REQ-001] Update CI Python dependency install to `apps/ai/requirements.txt`
 - **From:** Agent C
 - **Date:** 2026-12-23
-- **Status:** pending
+- **Status:** merged
 - **Target contract:** `.github/workflows/ci.yml` (`python-checks` job)
 - **Change needed:** Install `apps/ai/requirements.txt` (which includes CPU-only PyTorch via `--extra-index-url https://download.pytorch.org/whl/cpu`) instead of `apps/ai/requirements-wave0.txt` so Wave 1 ML/RAG tests run in CI.
 - **Reason / blocker:** Agent C does not own `.github/workflows/ci.yml`; new Wave 1 modules/tests require `numpy`, `pandas`, `scikit-learn`, `drain3`, `qdrant-client`, `rank-bm25`, `mlflow-skinny`, `prophet`, `sentence-transformers`, and CPU-only `torch`.

@@ -824,7 +824,7 @@ export function createDemoService(options) {
         return;
       }
 
-      let body = {};
+      let body;
       try {
         body = await readJsonBody(req);
       } catch (err) {

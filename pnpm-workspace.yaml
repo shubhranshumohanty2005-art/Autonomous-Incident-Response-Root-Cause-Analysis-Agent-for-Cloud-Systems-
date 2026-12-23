@@ -5,4 +5,11 @@ packages:
 
 allowBuilds:
   esbuild: true
+  '@firebase/util': true
+  mongodb-memory-server: false
+  msgpackr-extract: true
+  protobufjs: true
+  '@scarf/scarf': false
 
+minimumReleaseAgeExclude:
+  - bullmq@6.9.1
