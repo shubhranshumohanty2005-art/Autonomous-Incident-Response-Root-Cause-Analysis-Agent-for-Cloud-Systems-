@@ -3,13 +3,48 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "OpsPilot Node/Express API server (Wave 1 Agent B scope)",
+  "description": "OpsPilot Node/Express API server",
+  "main": "./dist/server.js",
   "scripts": {
-    "typecheck": "echo \"@opspilot/api Wave 0 skeleton — Agent B builds app in Wave 1\"",
-    "build": "echo \"@opspilot/api Wave 0 skeleton — Agent B builds app in Wave 1\"",
-    "test": "echo \"@opspilot/api Wave 0 skeleton — Agent B adds tests in Wave 1\""
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "dependencies": {
-    "@opspilot/shared": "workspace:*"
+    "@opspilot/shared": "workspace:*",
+    "bullmq": "6.9.1",
+    "cookie-parser": "1.4.7",
+    "cors": "2.8.6",
+    "express": "5.3.0",
+    "firebase-admin": "14.7.0",
+    "helmet": "9.0.0",
+    "ioredis": "6.2.0",
+    "mongoose": "9.13.6",
+    "nodemailer": "11.1.0",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "socket.io": "4.8.4",
+    "swagger-ui-express": "5.0.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "1.4.10",
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "@types/nodemailer": "7.0.3",
+    "@types/supertest": "6.0.3",
+    "@types/swagger-ui-express": "4.1.8",
+    "mongodb-memory-server": "12.1.0",
+    "socket.io-client": "4.8.4",
+    "supertest": "7.3.2",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }
