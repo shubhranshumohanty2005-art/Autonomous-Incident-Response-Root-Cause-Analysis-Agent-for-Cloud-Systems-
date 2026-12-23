@@ -1,0 +1,19 @@
+{
+  "scenario_id": "memory_leak",
+  "culprit_service": "payment",
+  "root_cause": "Unbounded buffer retention in payment service steadily increasing RSS memory.",
+  "expected_action": {
+    "type": "restart",
+    "params": {
+      "service": "payment",
+      "reason": "Reclaim leaked memory buffers on payment"
+    }
+  },
+  "expected_signals": {
+    "alerts": ["MemoryLeak"],
+    "metrics": ["process_resident_memory_bytes{service=\"payment\"}", "demo_memory_allocated_bytes{service=\"payment\"}"],
+    "logs": ["memory_pressure", "memory leak buffer allocated"],
+    "traces": ["POST /charge"]
+  },
+  "onset_notes": "Retains 4 MiB touched buffers every 1.5s capped safely at 90 MiB RSS (below the 128 MiB container limit) so MemoryLeak fires cleanly without OOM-killing payment."
+}

@@ -1,0 +1,33 @@
+{
+  "scenario_id": "db_slowdown",
+  "culprit_service": "catalog",
+  "root_cause": "Simulated database query slowdown on catalog increasing SELECT latency from ~20ms to 1.1-1.35s, propagating p95 latency spikes to gateway /browse.",
+  "expected_action": {
+    "type": "feature_flag",
+    "params": {
+      "service": "catalog",
+      "flagKey": "catalog_cache",
+      "enabled": true
+    },
+    "alternatives": [
+      {
+        "type": "restart",
+        "params": {
+          "service": "catalog",
+          "reason": "Reset slow database query state on catalog"
+        }
+      }
+    ]
+  },
+  "expected_signals": {
+    "alerts": ["HighLatencyP95"],
+    "metrics": [
+      "demo_db_query_duration_seconds_bucket{service=\"catalog\"}",
+      "http_request_duration_seconds_bucket{service=\"catalog\"}",
+      "http_request_duration_seconds_bucket{service=\"gateway\"}"
+    ],
+    "logs": ["db_slow_query", "slow DB query during select_products"],
+    "traces": ["GET /browse", "GET /products", "db.select_products"]
+  },
+  "onset_notes": "Every catalog /products query sleeps 1100-1350ms unless catalog_cache feature flag is enabled. HighLatencyP95 crosses 0.500s on both catalog and gateway and fires after 20s for-clause."
+}
