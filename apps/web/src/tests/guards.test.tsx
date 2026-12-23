@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { AuthGuard, RoleGuard } from '@/components/auth/RoleGuard';
 import { clearAuthSession, renderWithProviders, seedAuthSession } from './testUtils';
@@ -40,9 +40,26 @@ describe('AuthGuard & RoleGuard', () => {
     expect(screen.queryByText('Approvals Queue Secret')).not.toBeInTheDocument();
   });
 
-  it('allows operator role on operator route but blocks on admin route', () => {
-    seedAuthSession('operator');
+  it('allows responder and operator on responder routes but blocks them on approver/admin routes', () => {
+    seedAuthSession('responder');
     const { rerender } = renderWithProviders(
+      <RoleGuard requiredRole="responder">
+        <div>Responder Allowed</div>
+      </RoleGuard>,
+    );
+    expect(screen.getByText('Responder Allowed')).toBeInTheDocument();
+
+    rerender(
+      <RoleGuard requiredRole="approver">
+        <div>Approver Only</div>
+      </RoleGuard>,
+    );
+    expect(screen.getByText('Access restricted')).toBeInTheDocument();
+
+    act(() => {
+      seedAuthSession('operator');
+    });
+    rerender(
       <RoleGuard requiredRole="operator">
         <div>Operator Allowed</div>
       </RoleGuard>,
@@ -56,6 +73,23 @@ describe('AuthGuard & RoleGuard', () => {
     );
     expect(screen.getByText('Access restricted')).toBeInTheDocument();
     expect(screen.queryByText('Admin Only Content')).not.toBeInTheDocument();
+  });
+
+  it('allows approver on approver routes but blocks approver on admin routes', () => {
+    seedAuthSession('approver');
+    const { rerender } = renderWithProviders(
+      <RoleGuard requiredRole="approver">
+        <div>Approver Allowed</div>
+      </RoleGuard>,
+    );
+    expect(screen.getByText('Approver Allowed')).toBeInTheDocument();
+
+    rerender(
+      <RoleGuard requiredRole="admin">
+        <div>Admin Only</div>
+      </RoleGuard>,
+    );
+    expect(screen.getByText('Access restricted')).toBeInTheDocument();
   });
 
   it('allows admin role on admin route', () => {

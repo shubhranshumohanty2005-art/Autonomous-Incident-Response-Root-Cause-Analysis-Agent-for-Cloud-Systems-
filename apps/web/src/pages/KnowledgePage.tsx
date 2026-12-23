@@ -182,6 +182,9 @@ export function KnowledgePage() {
                           <BookOpen className="h-3 w-3" aria-hidden="true" />
                           {cit.chunkId}
                         </Badge>
+                        <Badge tone="warn" className="text-[10px]">
+                          Untrusted RAG Chunk
+                        </Badge>
                         <span className="text-sm font-semibold text-fg">{cit.title}</span>
                       </div>
                       <Badge tone="ok" className="font-mono">

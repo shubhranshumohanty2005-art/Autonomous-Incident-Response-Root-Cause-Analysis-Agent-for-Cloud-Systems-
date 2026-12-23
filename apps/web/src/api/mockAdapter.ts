@@ -20,6 +20,8 @@ import {
   ApiClientError,
   type Action,
   type ApiKey,
+  type ApproveActionPayload,
+  type AuditChainVerifyResponse,
   type AuditLog,
   type AuthSessionResponse,
   type ChatMessage,
@@ -35,12 +37,15 @@ import {
   type KnowledgeSearchResponse,
   type ListActionsParams,
   type ListIncidentsParams,
+  type OrganizationSummary,
   type OverviewMetrics,
   type PaginatedResponse,
   type Postmortem,
   type Role,
   type Service,
   type TopologyResponse,
+  type TotpConfirmResponse,
+  type TotpSetupResponse,
   type TrustedDevice,
   type User,
   type VerifyOtpResponse,
@@ -378,7 +383,11 @@ export const mockAdapter = {
     return paginate(items, params.page ?? 1, params.limit ?? 20);
   },
 
-  async approveAction(id: string, actorEmail: string): Promise<Action> {
+  async approveAction(
+    id: string,
+    actorEmail: string,
+    payload?: ApproveActionPayload,
+  ): Promise<Action> {
     if (mockStore.killSwitch.enabled) {
       throw new ApiClientError(
         'Global remediation kill switch is active. Approval execution is paused.',
@@ -397,20 +406,47 @@ export const mockAdapter = {
         requestId: makeId('req'),
       });
     }
+    if (
+      payload?.actionHash &&
+      action.actionHash &&
+      payload.actionHash !== action.actionHash
+    ) {
+      throw new ApiClientError(
+        'Action hash mismatch: target parameters changed since proposal.',
+        {
+          code: 'ACTION_HASH_MISMATCH',
+          status: 409,
+          requestId: makeId('req'),
+        },
+      );
+    }
+    if (action.risk === 'high' && (!payload?.totpCode || !/^\d{6}$/.test(payload.totpCode))) {
+      throw new ApiClientError('A fresh 6-digit TOTP code is required for high-risk approvals.', {
+        code: 'TOTP_REQUIRED',
+        status: 403,
+        requestId: makeId('req'),
+      });
+    }
     action.status = 'approved';
     action.approvedBy = actorEmail;
     action.updatedAt = new Date().toISOString();
     mockStore.auditLogs.unshift({
       id: makeId('aud'),
-      orgId: 'org-default',
-      prevHash: 'GENESIS',
+      orgId: action.orgId ?? 'org-default',
+      prevHash: mockStore.auditLogs[0]?.entryHash ?? 'GENESIS',
+      entryHash: `mockhash_${Date.now().toString(16)}`,
       actorId: actorEmail,
-      actorRole: 'operator',
+      actorRole: action.risk === 'high' ? 'admin' : 'approver',
       eventType: 'action.approved',
       resourceType: 'action',
       resourceId: action.id,
       outcome: 'succeeded',
-      metadata: { risk: action.risk, type: action.type, mock: true },
+      metadata: {
+        risk: action.risk,
+        type: action.type,
+        totpVerified: Boolean(payload?.totpCode),
+        mock: true,
+      },
       createdAt: new Date().toISOString(),
     });
     return { ...action };
@@ -659,5 +695,67 @@ export const mockAdapter = {
   async revokeTrustedDevice(id: string): Promise<TrustedDevice[]> {
     mockStore.trustedDevices = mockStore.trustedDevices.filter((d) => d.id !== id);
     return [...mockStore.trustedDevices];
+  },
+
+  async setupTotp(): Promise<TotpSetupResponse> {
+    const mockKey = 'JBSWY3DPEHPK3PXP4K7M2Q9R';
+    return {
+      otpauthUri: `otpauth://totp/OpsPilot:admin%40opspilot.local?secret=${mockKey}&issuer=OpsPilot&algorithm=SHA1&digits=6&period=30`,
+      manualEntryKey: mockKey,
+      recoveryCodes: [
+        'OPSP-1A2B-3C4D',
+        'OPSP-5E6F-7G8H',
+        'OPSP-9J0K-1L2M',
+        'OPSP-3N4P-5Q6R',
+        'OPSP-7S8T-9U0V',
+        'OPSP-2W3X-4Y5Z',
+        'OPSP-6A7B-8C9D',
+        'OPSP-0E1F-2G3H',
+        'OPSP-4J5K-6L7M',
+        'OPSP-8N9P-0Q1R',
+      ],
+    };
+  },
+
+  async confirmTotp(code: string): Promise<TotpConfirmResponse> {
+    if (!/^\d{6}$/.test(code)) {
+      throw new ApiClientError('Enter a valid 6-digit authenticator code.', {
+        code: 'INVALID_TOTP',
+        status: 400,
+        requestId: makeId('req'),
+      });
+    }
+    return { enabled: true };
+  },
+
+  async verifyTotp(code: string): Promise<{ valid: boolean }> {
+    if (!/^\d{6}$/.test(code)) {
+      throw new ApiClientError('Invalid 6-digit TOTP code.', {
+        code: 'INVALID_TOTP',
+        status: 401,
+        requestId: makeId('req'),
+      });
+    }
+    return { valid: true };
+  },
+
+  async verifyAuditChain(): Promise<AuditChainVerifyResponse> {
+    return {
+      valid: true,
+      checkedCount: mockStore.auditLogs.length,
+      brokenAtId: null,
+      reason: null,
+      verifiedAt: new Date().toISOString(),
+    };
+  },
+
+  async getOrganization(): Promise<OrganizationSummary> {
+    return {
+      id: 'org-default',
+      name: 'OpsPilot Demo Org',
+      slug: 'default',
+      allowCloudLlm: false,
+      killSwitchEnabled: mockStore.killSwitch.enabled,
+    };
   },
 };

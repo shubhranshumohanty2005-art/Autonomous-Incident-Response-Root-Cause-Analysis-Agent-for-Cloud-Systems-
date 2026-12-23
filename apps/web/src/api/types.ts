@@ -13,6 +13,7 @@ import type {
   IncidentStatus,
   KnowledgeCitation,
   KnowledgeDoc,
+  Organization,
   Postmortem,
   RiskLevel,
   Role,
@@ -36,6 +37,7 @@ export type {
   IncidentStatus,
   KnowledgeCitation,
   KnowledgeDoc,
+  Organization,
   Postmortem,
   RiskLevel,
   Role,
@@ -155,6 +157,38 @@ export interface TrustedDevice {
   lastUsedAt: string;
   expiresAt: string;
   current: boolean;
+}
+
+export interface TotpSetupResponse {
+  otpauthUri: string;
+  manualEntryKey: string;
+  recoveryCodes: string[];
+}
+
+export interface TotpConfirmResponse {
+  enabled: true;
+  recoveryCodes?: string[];
+}
+
+export interface AuditChainVerifyResponse {
+  valid: boolean;
+  checkedCount: number;
+  brokenAtId?: string | null;
+  reason?: string | null;
+  verifiedAt: string;
+}
+
+export interface ApproveActionPayload {
+  totpCode?: string;
+  actionHash?: string;
+}
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+  allowCloudLlm: boolean;
+  killSwitchEnabled: boolean;
 }
 
 export interface ChatSendResponse {

@@ -1,4 +1,5 @@
 import type { Postmortem } from '@opspilot/shared';
+import { sanitizeMarkdownForExport } from './sanitizeMarkdown';
 
 export function buildPostmortemMarkdown(pm: Postmortem): string {
   const lines: string[] = [
@@ -54,7 +55,7 @@ export function buildPostmortemMarkdown(pm: Postmortem): string {
     pm.evidenceIds.length > 0 ? pm.evidenceIds.map((id) => `- \`${id}\``).join('\n') : '- None',
     '',
   ];
-  return lines.join('\n');
+  return sanitizeMarkdownForExport(lines.join('\n'));
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/markdown'): void {

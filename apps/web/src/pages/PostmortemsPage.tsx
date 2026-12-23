@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, FileText, Plus, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eye, FileText, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import type { Postmortem } from '@opspilot/shared';
 import { usePostmortemsQuery, useUpdatePostmortemMutation } from '@/api/queries';
 import { buildPostmortemMarkdown, downloadTextFile } from '@/lib/exportMarkdown';
@@ -20,6 +20,7 @@ import {
   Input,
   MockBanner,
   PageSkeleton,
+  SafeMarkdown,
   Select,
   Textarea,
 } from '@/components/ui';
@@ -31,9 +32,10 @@ export function PostmortemsPage() {
   const timezone = useUiStore((s) => s.timezone);
   const addToast = useUiStore((s) => s.addToast);
 
-  const canEdit = hasRequiredRole(user?.role, 'operator');
+  const canEdit = hasRequiredRole(user?.role, 'responder');
   const [selectedId, setSelectedId] = useState<string>('');
   const [draft, setDraft] = useState<Postmortem | null>(null);
+  const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
   const [newFollowUpTitle, setNewFollowUpTitle] = useState('');
   const [newFollowUpOwner, setNewFollowUpOwner] = useState('orders-core');
 
@@ -112,17 +114,48 @@ export function PostmortemsPage() {
           </p>
         </div>
         {draft && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant={viewMode === 'edit' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setViewMode('edit')}
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit
+            </Button>
+            <Button
+              variant={viewMode === 'preview' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setViewMode('preview')}
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              Safe Preview
+            </Button>
             <Button variant="secondary" size="sm" onClick={handleExport}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export Markdown
             </Button>
+            {canEdit && draft.status !== 'published' && (
+              <Button
+                variant="outline"
+                size="sm"
+                loading={updateMutation.isPending}
+                onClick={() => {
+                  const nextStatus = draft.status === 'draft' ? 'reviewed' : 'published';
+                  setDraft({ ...draft, status: nextStatus });
+                  updateMutation.mutate({ id: draft.id, patch: { status: nextStatus } });
+                }}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {draft.status === 'draft' ? 'Mark Reviewed' : 'Publish'}
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
               disabled={!canEdit}
               loading={updateMutation.isPending}
-              title={!canEdit ? 'Requires operator or admin role' : undefined}
+              title={!canEdit ? 'Requires responder/operator role' : undefined}
               onClick={handleSave}
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
@@ -182,7 +215,37 @@ export function PostmortemsPage() {
 
           {draft && (
             <div className="lg:col-span-3 space-y-5">
-              <Card>
+              {draft.status === 'draft' && (
+                <div
+                  role="note"
+                  className="rounded-lg border border-warn-border bg-warn-bg/60 px-4 py-2.5 text-xs text-warn flex items-center gap-2"
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    <strong>Draft status:</strong> AI-assisted postmortem drafts remain unpublished
+                    until reviewed and explicitly published by a human responder.
+                  </span>
+                </div>
+              )}
+
+              {viewMode === 'preview' ? (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>Sanitized Markdown Preview</CardTitle>
+                      <CardDescription>
+                        Rendered strictly via allow-listed React elements (zero raw HTML / script
+                        execution)
+                      </CardDescription>
+                    </div>
+                    <Badge tone="warn">Untrusted Content Sanitized</Badge>
+                  </CardHeader>
+                  <CardContent>
+                    <SafeMarkdown content={buildPostmortemMarkdown(draft)} />
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card>
                 <CardHeader>
                   <div>
                     <CardTitle>Review Sections</CardTitle>
@@ -244,6 +307,7 @@ export function PostmortemsPage() {
                   </label>
                 </CardContent>
               </Card>
+              )}
 
               <Card>
                 <CardHeader>

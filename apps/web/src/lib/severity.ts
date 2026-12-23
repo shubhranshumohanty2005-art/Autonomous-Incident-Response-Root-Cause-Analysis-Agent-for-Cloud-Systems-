@@ -196,5 +196,20 @@ export function hasRequiredRole(userRole: Role | undefined, required: Role): boo
 }
 
 export function requiredRoleForRisk(risk: RiskLevel): Role {
-  return risk === 'high' ? 'admin' : 'operator';
+  if (risk === 'high') return 'admin';
+  return 'approver';
+}
+
+/**
+ * Separation-of-duties check (requester != approver).
+ */
+export function isSamePrincipal(
+  requestedBy: string | null | undefined,
+  user: { id?: string; email?: string } | null | undefined,
+): boolean {
+  if (!requestedBy || !user) return false;
+  const req = requestedBy.trim().toLowerCase();
+  if (user.id && req === user.id.trim().toLowerCase()) return true;
+  if (user.email && req === user.email.trim().toLowerCase()) return true;
+  return false;
 }

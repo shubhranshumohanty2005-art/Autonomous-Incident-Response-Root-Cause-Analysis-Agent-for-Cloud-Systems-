@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from './client';
 import type {
   ApiKey,
+  ApproveActionPayload,
   ListActionsParams,
   ListIncidentsParams,
   Postmortem,
   Role,
 } from './types';
+import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 
 export const queryKeys = {
@@ -25,6 +27,7 @@ export const queryKeys = {
   apiKeys: ['api-keys'] as const,
   auditLogs: ['audit-logs'] as const,
   trustedDevices: ['trusted-devices'] as const,
+  organization: ['organization'] as const,
 };
 
 export function useOverviewQuery() {
@@ -124,14 +127,20 @@ export function useApproveActionMutation() {
   const qc = useQueryClient();
   const addToast = useUiStore((s) => s.addToast);
   return useMutation({
-    mutationFn: (id: string) => apiClient.approveAction(id),
+    mutationFn: (input: string | ({ id: string } & ApproveActionPayload)) =>
+      typeof input === 'string'
+        ? apiClient.approveAction(input)
+        : apiClient.approveAction(input.id, {
+            totpCode: input.totpCode,
+            actionHash: input.actionHash,
+          }),
     onSuccess: (action) => {
       void qc.invalidateQueries({ queryKey: ['actions'] });
       void qc.invalidateQueries({ queryKey: queryKeys.overview });
       void qc.invalidateQueries({ queryKey: queryKeys.incidentDetail(action.incidentId) });
       addToast({
         title: `Action ${action.type} approved`,
-        description: 'Queued for allow-listed remediation execution.',
+        description: 'Forwarded to isolated allow-listed executor service.',
         tone: 'success',
       });
     },
@@ -364,6 +373,76 @@ export function useRevokeTrustedDeviceMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.trustedDevices });
       addToast({ title: 'Trusted device revoked', tone: 'info' });
+    },
+  });
+}
+
+export function useOrganizationQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.organization,
+    queryFn: () => apiClient.getOrganization(),
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useSetupTotpMutation() {
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: () => apiClient.setupTotp(),
+    onError: (err) => {
+      addToast({
+        title: 'Failed to start TOTP setup',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useConfirmTotpMutation() {
+  const setTotpEnabled = useAuthStore((s) => s.setTotpEnabled);
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (code: string) => apiClient.confirmTotp(code),
+    onSuccess: () => {
+      setTotpEnabled(true);
+      addToast({
+        title: 'Authenticator TOTP enabled',
+        description: 'Save your 10 one-time recovery codes immediately.',
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'TOTP confirmation failed',
+        description: err instanceof Error ? err.message : 'Invalid code',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useVerifyAuditChainMutation() {
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: () => apiClient.verifyAuditChain(),
+    onSuccess: (res) => {
+      addToast({
+        title: res.valid ? 'Audit hash chain verified' : 'Audit hash chain integrity violation',
+        description: res.valid
+          ? `Checked ${res.checkedCount} chained records.`
+          : res.reason ?? `Tampered entry near ${res.brokenAtId ?? 'unknown'}.`,
+        tone: res.valid ? 'success' : 'error',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Audit verification failed',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
     },
   });
 }

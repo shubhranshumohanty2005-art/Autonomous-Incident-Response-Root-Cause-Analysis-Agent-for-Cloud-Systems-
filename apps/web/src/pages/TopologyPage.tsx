@@ -11,8 +11,8 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { AlertTriangle, Network } from 'lucide-react';
-import { useIncidentsQuery, useTopologyQuery } from '@/api/queries';
+import { AlertTriangle, Crosshair, Network } from 'lucide-react';
+import { useIncidentDetailQuery, useIncidentsQuery, useTopologyQuery } from '@/api/queries';
 import type { TopologyNode as ApiTopologyNode } from '@/api/types';
 import { formatPercent } from '@/lib/format';
 import { useUiStore } from '@/stores/uiStore';
@@ -31,16 +31,21 @@ import {
   Select,
 } from '@/components/ui';
 
-type ServiceNodeData = ApiTopologyNode & { selectedNode?: boolean } & Record<string, unknown>;
+type ServiceNodeData = ApiTopologyNode & {
+  selectedNode?: boolean;
+  isSuspectRootCause?: boolean;
+} & Record<string, unknown>;
 
 function ServiceNodeCard({ data }: NodeProps<Node<ServiceNodeData>>) {
-  const ringClass = data.inBlastRadius
-    ? 'border-sev-critical shadow-[0_0_0_3px_rgba(244,63,94,0.22)]'
-    : 'border-border-strong';
+  const ringClass = data.isSuspectRootCause
+    ? 'border-warn shadow-[0_0_0_4px_rgba(245,158,11,0.28)]'
+    : data.inBlastRadius
+      ? 'border-sev-critical shadow-[0_0_0_3px_rgba(244,63,94,0.22)]'
+      : 'border-border-strong';
 
   return (
     <div
-      className={`min-w-[205px] rounded-xl bg-surface border-2 ${ringClass} p-3.5 shadow-lg transition-shadow`}
+      className={`min-w-[215px] rounded-xl bg-surface border-2 ${ringClass} p-3.5 shadow-lg transition-shadow`}
     >
       <Handle type="target" position={Position.Left} className="!bg-accent !w-2.5 !h-2.5" />
       <div className="flex items-center justify-between gap-2 mb-2">
@@ -49,13 +54,20 @@ function ServiceNodeCard({ data }: NodeProps<Node<ServiceNodeData>>) {
           {data.tier}
         </Badge>
       </div>
-      <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap mb-2">
         <HealthPill status={data.healthStatus} />
-        {data.inBlastRadius && (
-          <Badge tone="danger" className="text-[10px]">
-            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-            Blast Radius
+        {data.isSuspectRootCause ? (
+          <Badge tone="warn" className="text-[10px]">
+            <Crosshair className="h-3 w-3" aria-hidden="true" />
+            Suspect Root
           </Badge>
+        ) : (
+          data.inBlastRadius && (
+            <Badge tone="danger" className="text-[10px]">
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              Blast Radius
+            </Badge>
+          )
         )}
       </div>
       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-[11px] font-mono text-fg-muted">
@@ -93,16 +105,41 @@ export function TopologyPage() {
 
   const incidentsQuery = useIncidentsQuery({ limit: 20 });
   const topologyQuery = useTopologyQuery(selectedIncidentId || undefined);
+  const activeIncidentId = topologyQuery.data?.activeIncidentId ?? (selectedIncidentId || '');
+  const activeDetailQuery = useIncidentDetailQuery(activeIncidentId);
+
+  const suspectService = useMemo(() => {
+    const nodes = topologyQuery.data?.nodes ?? [];
+    const topHyp = activeDetailQuery.data?.hypotheses?.[0];
+    if (topHyp) {
+      const culpritText = topHyp.culprit.toLowerCase();
+      const matched = nodes.find((n) => culpritText.includes(n.name.toLowerCase()));
+      if (matched) return matched.id;
+    }
+    const blastNodes = nodes.filter((n) => n.inBlastRadius);
+    if (blastNodes.length === 0) return null;
+    // Fallback: highest error rate inside blast radius
+    return blastNodes.reduce((best, cur) =>
+      (cur.errorRate ?? 0) > (best.errorRate ?? 0) ? cur : best,
+    ).id;
+  }, [topologyQuery.data?.nodes, activeDetailQuery.data?.hypotheses]);
 
   const flowNodes = useMemo<Node<ServiceNodeData>[]>(() => {
     const apiNodes = topologyQuery.data?.nodes ?? [];
     return apiNodes.map((n, index) => ({
       id: n.id,
       type: 'serviceNode',
-      position: NODE_POSITIONS[n.name] ?? { x: 120 + (index % 3) * 280, y: 80 + Math.floor(index / 3) * 180 },
-      data: { ...n, selectedNode: n.id === selectedServiceId },
+      position: NODE_POSITIONS[n.name] ?? {
+        x: 120 + (index % 3) * 280,
+        y: 80 + Math.floor(index / 3) * 180,
+      },
+      data: {
+        ...n,
+        selectedNode: n.id === selectedServiceId,
+        isSuspectRootCause: n.id === suspectService,
+      },
     }));
-  }, [topologyQuery.data?.nodes, selectedServiceId]);
+  }, [topologyQuery.data?.nodes, selectedServiceId, suspectService]);
 
   const flowEdges = useMemo<Edge[]>(() => {
     const apiEdges = topologyQuery.data?.edges ?? [];
@@ -163,19 +200,31 @@ export function TopologyPage() {
           </p>
         </div>
 
-        <div className="w-full sm:w-80">
-          <Select
-            aria-label="Highlight blast radius for incident"
-            value={selectedIncidentId}
-            onChange={(e) => setSelectedIncidentId(e.target.value)}
-          >
-            <option value="">Active incident (auto)</option>
-            {(incidentsQuery.data?.items ?? []).map((inc) => (
-              <option key={inc.id} value={inc.id}>
-                {inc.id} — {inc.title.slice(0, 42)}
-              </option>
-            ))}
-          </Select>
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="flex items-center gap-2 text-[11px]">
+            <Badge tone="warn">
+              <Crosshair className="h-3 w-3" aria-hidden="true" />
+              Suspect Root Cause
+            </Badge>
+            <Badge tone="danger">
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              Blast Radius
+            </Badge>
+          </div>
+          <div className="w-full sm:w-72">
+            <Select
+              aria-label="Highlight blast radius for incident"
+              value={selectedIncidentId}
+              onChange={(e) => setSelectedIncidentId(e.target.value)}
+            >
+              <option value="">Active incident (auto)</option>
+              {(incidentsQuery.data?.items ?? []).map((inc) => (
+                <option key={inc.id} value={inc.id}>
+                  {inc.id} — {inc.title.slice(0, 42)}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
       </div>
 

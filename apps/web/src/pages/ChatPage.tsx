@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Clock, Send, Sparkles, Wifi, WifiOff } from 'lucide-react';
+import { BookOpen, Clock, Send, ShieldAlert, Sparkles, Wifi, WifiOff } from 'lucide-react';
 import type { ChatMessage, KnowledgeCitation } from '@opspilot/shared';
 import { apiClient } from '@/api/client';
 import { SEED_MOCK_CHAT_MESSAGES } from '@/api/mockData';
 import { useIncidentsQuery } from '@/api/queries';
 import { env } from '@/lib/env';
 import { formatDateTimeWithTz } from '@/lib/format';
-import { getSocket, SOCKET_EVENTS } from '@/lib/socket';
+import { getSocket, onChatToken } from '@/lib/socket';
 import { useUiStore } from '@/stores/uiStore';
 import {
   Badge,
@@ -16,6 +16,7 @@ import {
   Drawer,
   Input,
   MockBanner,
+  SafeMarkdown,
   Select,
 } from '@/components/ui';
 
@@ -37,20 +38,7 @@ export function ChatPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const socket = getSocket();
-    if (!socket) return;
-
-    const onConnect = () => setSocketConnected(true);
-    const onDisconnect = () => setSocketConnected(false);
-    const onToken = (payload: {
-      messageId: string;
-      sessionId: string;
-      delta: string;
-      done: boolean;
-      citations?: KnowledgeCitation[];
-      evidenceIds?: string[];
-      timestamp: string;
-    }) => {
+    const offToken = onChatToken((payload) => {
       setMessages((prev) => {
         const idx = prev.findIndex((m) => m.id === payload.messageId);
         if (idx >= 0) {
@@ -80,17 +68,24 @@ export function ChatPage() {
         ];
       });
       if (payload.done) setSending(false);
-    };
+    });
+
+    const socket = getSocket();
+    if (!socket) {
+      return offToken;
+    }
+
+    const onConnect = () => setSocketConnected(true);
+    const onDisconnect = () => setSocketConnected(false);
+    setSocketConnected(socket.connected);
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
-    socket.on(SOCKET_EVENTS.CHAT_TOKEN, onToken);
-    socket.connect();
 
     return () => {
+      offToken();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
-      socket.off(SOCKET_EVENTS.CHAT_TOKEN, onToken);
     };
   }, [incidentId, timezone]);
 
@@ -231,6 +226,17 @@ export function ChatPage() {
         </div>
       </div>
 
+      <div
+        role="note"
+        className="rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2 text-xs text-fg-secondary flex items-center gap-2"
+      >
+        <ShieldAlert className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+        <span>
+          <strong>No execution outside approval flow:</strong> The assistant has read-only tools
+          only and renders untrusted excerpts safely without executing scripts or actions.
+        </span>
+      </div>
+
       <Card className="flex-1 flex flex-col overflow-hidden">
         <CardContent className="flex-1 overflow-y-auto p-5 space-y-4">
           {messages.length === 0 ? (
@@ -263,9 +269,13 @@ export function ChatPage() {
                         {formatDateTimeWithTz(msg.createdAt, timezone)}
                       </span>
                     </div>
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                      {msg.content || (sending ? 'Streaming response...' : '')}
-                    </p>
+                    {msg.content ? (
+                      <SafeMarkdown content={msg.content} className="space-y-1.5" />
+                    ) : (
+                      <p className="text-sm text-fg-muted">
+                        {sending ? 'Streaming response...' : ''}
+                      </p>
+                    )}
 
                     {(msg.evidenceIds.length > 0 || msg.citations.length > 0) && (
                       <div className="pt-2 border-t border-border/70 flex flex-wrap gap-1.5">
@@ -324,6 +334,7 @@ export function ChatPage() {
               <Badge tone="accent" className="font-mono">
                 {activeCitation.chunkId}
               </Badge>
+              <Badge tone="warn">Untrusted RAG Chunk</Badge>
               <Badge tone="neutral">Relevance: {(activeCitation.score * 100).toFixed(0)}%</Badge>
             </div>
             <div>
