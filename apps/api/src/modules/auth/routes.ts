@@ -272,6 +272,75 @@ export function createAuthRouter(
     },
   );
 
+  router.get('/trusted-devices', requireAuth, async (req: Request, res: Response) => {
+    const auth = req.auth!;
+    const ids = await redis.smembers(`user_devices:${auth.userId}`);
+    const items: Array<{ id: string; createdAt: string; expiresAt: string; current: boolean }> = [];
+    const currentCookie =
+      typeof req.cookies?.[env.TRUSTED_DEVICE_COOKIE_NAME] === 'string'
+        ? (req.cookies[env.TRUSTED_DEVICE_COOKIE_NAME] as string)
+        : undefined;
+    const { hashWithPepper } = await import('../../lib/crypto.js');
+    const currentHash = currentCookie
+      ? hashWithPepper(env.SESSION_HMAC_SECRET, currentCookie)
+      : null;
+
+    for (const devHash of ids) {
+      const raw = await redis.get(`td:${devHash}`);
+      if (!raw) {
+        await redis.srem(`user_devices:${auth.userId}`, devHash);
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(raw) as { userId?: string; createdAt?: string; expiresAt?: string };
+        if (parsed.userId !== auth.userId) continue;
+        items.push({
+          id: devHash,
+          createdAt: parsed.createdAt ?? new Date().toISOString(),
+          expiresAt: parsed.expiresAt ?? new Date().toISOString(),
+          current: currentHash === devHash,
+        });
+      } catch {
+        // Ignore malformed legacy entries
+      }
+    }
+    res.status(200).json({ items });
+  });
+
+  router.delete(
+    '/trusted-devices/:id',
+    requireAuth,
+    requireCsrf,
+    async (req: Request, res: Response) => {
+      const auth = req.auth!;
+      const devId = String(req.params['id']);
+      const isOwned = (await redis.smembers(`user_devices:${auth.userId}`)).includes(devId);
+      if (isOwned) {
+        await redis.del(`td:${devId}`);
+        await redis.srem(`user_devices:${auth.userId}`, devId);
+      }
+      const remaining = await redis.smembers(`user_devices:${auth.userId}`);
+      const items: Array<{ id: string; createdAt: string; expiresAt: string; current: boolean }> = [];
+      for (const devHash of remaining) {
+        const raw = await redis.get(`td:${devHash}`);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as { userId?: string; createdAt?: string; expiresAt?: string };
+          if (parsed.userId !== auth.userId) continue;
+          items.push({
+            id: devHash,
+            createdAt: parsed.createdAt ?? new Date().toISOString(),
+            expiresAt: parsed.expiresAt ?? new Date().toISOString(),
+            current: false,
+          });
+        } catch {
+          // Ignore malformed legacy entries
+        }
+      }
+      res.status(200).json({ items });
+    },
+  );
+
   router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const auth = req.auth!;
     const userDoc = await UserModel.findOne({ _id: auth.userId, orgId: auth.orgId });

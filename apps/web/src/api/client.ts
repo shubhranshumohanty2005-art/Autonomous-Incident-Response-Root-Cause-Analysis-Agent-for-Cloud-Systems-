@@ -345,12 +345,17 @@ export const apiClient = {
 
   async listTrustedDevices(): Promise<TrustedDevice[]> {
     if (env.useMocks) return mockAdapter.listTrustedDevices();
-    return [];
+    const res = await request<{ items: TrustedDevice[] }>('/auth/trusted-devices');
+    return res.items;
   },
 
   async revokeTrustedDevice(id: string): Promise<TrustedDevice[]> {
     if (env.useMocks) return mockAdapter.revokeTrustedDevice(id);
-    return [];
+    const res = await request<{ items: TrustedDevice[] }>(
+      `/auth/trusted-devices/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
+    return res.items;
   },
 
   // TOTP Authenticator & Recovery Codes
