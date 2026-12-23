@@ -21,6 +21,10 @@
     "./fixtures": {
       "types": "./dist/contracts/fixtures.d.ts",
       "import": "./dist/contracts/fixtures.js"
+    },
+    "./security": {
+      "types": "./dist/security/index.d.ts",
+      "import": "./dist/security/index.js"
     }
   },
   "scripts": {

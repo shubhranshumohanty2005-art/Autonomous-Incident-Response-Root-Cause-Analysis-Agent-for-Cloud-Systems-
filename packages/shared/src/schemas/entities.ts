@@ -15,14 +15,34 @@ import {
   TimeRangeSchema,
 } from './common.js';
 
+/** 0. Organization (multi-tenant isolation boundary) */
+export const OrganizationSchema = z.object({
+  id: EntityIdSchema,
+  name: z.string().min(1).max(160),
+  slug: z
+    .string()
+    .min(2)
+    .max(64)
+    .regex(/^[a-z0-9-]+$/),
+  allowCloudLlm: z.boolean().default(false),
+  killSwitchEnabled: z.boolean().default(false),
+  customRedactionPatterns: z.array(z.string().max(256)).default([]),
+  createdAt: IsoDateStringSchema,
+  updatedAt: IsoDateStringSchema,
+});
+export type Organization = z.infer<typeof OrganizationSchema>;
+
 /** 1. User */
 export const UserSchema = z.object({
   id: EntityIdSchema,
+  orgId: EntityIdSchema.default('org-default'),
   firebaseUid: z.string().min(1),
   email: z.email(),
   name: z.string().min(1).max(160),
   photo: z.url().nullable().optional(),
   role: RoleSchema,
+  emailVerified: z.boolean().default(false),
+  totpEnabled: z.boolean().default(false),
   lastLoginAt: IsoDateStringSchema.nullable().optional(),
   createdAt: IsoDateStringSchema,
   updatedAt: IsoDateStringSchema,
@@ -222,6 +242,7 @@ export type DryRunResult = z.infer<typeof DryRunResultSchema>;
 /** 9. Action */
 export const ActionSchema = z.object({
   id: EntityIdSchema,
+  orgId: EntityIdSchema.default('org-default'),
   incidentId: EntityIdSchema,
   type: ActionTypeSchema,
   params: z.union([
@@ -231,6 +252,10 @@ export const ActionSchema = z.object({
     FeatureFlagParamsSchema,
   ]),
   risk: RiskLevelSchema,
+  currentVersion: z.string().max(128).nullable().optional(),
+  targetVersion: z.string().max(128).nullable().optional(),
+  actionHash: z.string().max(128).nullable().optional(),
+  idempotencyKey: z.string().max(128).nullable().optional(),
   dryRunResult: DryRunResultSchema.nullable().optional(),
   status: ActionStatusSchema,
   requestedBy: z.string().min(1).max(160),
@@ -337,9 +362,10 @@ export const ApiKeySchema = z.object({
 });
 export type ApiKey = z.infer<typeof ApiKeySchema>;
 
-/** 14. AuditLog (append-only) */
+/** 14. AuditLog (append-only, SHA-256 hash-chained) */
 export const AuditLogSchema = z.object({
   id: EntityIdSchema,
+  orgId: EntityIdSchema.default('org-default'),
   actorId: z.string().min(1).max(160),
   actorRole: RoleSchema.or(z.literal('system')),
   eventType: z.string().min(1).max(120),
@@ -348,6 +374,8 @@ export const AuditLogSchema = z.object({
   outcome: z.enum(['allowed', 'denied', 'succeeded', 'failed']),
   ip: z.string().max(64).optional(),
   requestId: z.string().max(128).optional(),
+  prevHash: z.string().max(128).default('GENESIS'),
+  entryHash: z.string().max(128).optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
   createdAt: IsoDateStringSchema,
 });
@@ -375,7 +403,7 @@ export const EvalRunSchema = z.object({
   id: EntityIdSchema,
   label: z.string().min(1).max(160),
   config: z.object({
-    provider: z.enum(['groq', 'nvidia', 'routed', 'recorded']),
+    provider: z.enum(['ollama', 'groq', 'nvidia', 'routed', 'recorded']),
     mode: z.enum(['multi_agent', 'single_agent']),
     ragEnabled: z.boolean(),
     scenarioCount: z.number().int().min(1),

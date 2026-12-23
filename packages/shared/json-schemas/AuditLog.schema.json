@@ -7,6 +7,12 @@
       "minLength": 1,
       "maxLength": 128
     },
+    "orgId": {
+      "default": "org-default",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
     "actorId": {
       "type": "string",
       "minLength": 1,
@@ -19,6 +25,8 @@
           "enum": [
             "viewer",
             "operator",
+            "responder",
+            "approver",
             "admin"
           ]
         },
@@ -60,6 +68,15 @@
       "type": "string",
       "maxLength": 128
     },
+    "prevHash": {
+      "default": "GENESIS",
+      "type": "string",
+      "maxLength": 128
+    },
+    "entryHash": {
+      "type": "string",
+      "maxLength": 128
+    },
     "metadata": {
       "default": {},
       "type": "object",
@@ -76,12 +93,14 @@
   },
   "required": [
     "id",
+    "orgId",
     "actorId",
     "actorRole",
     "eventType",
     "resourceType",
     "resourceId",
     "outcome",
+    "prevHash",
     "metadata",
     "createdAt"
   ],

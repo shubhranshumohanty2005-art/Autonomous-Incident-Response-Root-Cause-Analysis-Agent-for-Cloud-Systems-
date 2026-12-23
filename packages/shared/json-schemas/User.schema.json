@@ -7,6 +7,12 @@
       "minLength": 1,
       "maxLength": 128
     },
+    "orgId": {
+      "default": "org-default",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
     "firebaseUid": {
       "type": "string",
       "minLength": 1
@@ -37,8 +43,18 @@
       "enum": [
         "viewer",
         "operator",
+        "responder",
+        "approver",
         "admin"
       ]
+    },
+    "emailVerified": {
+      "default": false,
+      "type": "boolean"
+    },
+    "totpEnabled": {
+      "default": false,
+      "type": "boolean"
     },
     "lastLoginAt": {
       "anyOf": [
@@ -65,10 +81,13 @@
   },
   "required": [
     "id",
+    "orgId",
     "firebaseUid",
     "email",
     "name",
     "role",
+    "emailVerified",
+    "totpEnabled",
     "createdAt",
     "updatedAt"
   ],

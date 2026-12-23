@@ -33,6 +33,7 @@
         "provider": {
           "type": "string",
           "enum": [
+            "ollama",
             "groq",
             "nvidia",
             "recorded",

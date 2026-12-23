@@ -402,6 +402,8 @@ export const mockAdapter = {
     action.updatedAt = new Date().toISOString();
     mockStore.auditLogs.unshift({
       id: makeId('aud'),
+      orgId: 'org-default',
+      prevHash: 'GENESIS',
       actorId: actorEmail,
       actorRole: 'operator',
       eventType: 'action.approved',
@@ -428,6 +430,8 @@ export const mockAdapter = {
     action.updatedAt = new Date().toISOString();
     mockStore.auditLogs.unshift({
       id: makeId('aud'),
+      orgId: 'org-default',
+      prevHash: 'GENESIS',
       actorId: actorEmail,
       actorRole: 'operator',
       eventType: 'action.rejected',
@@ -453,6 +457,8 @@ export const mockAdapter = {
     };
     mockStore.auditLogs.unshift({
       id: makeId('aud'),
+      orgId: 'org-default',
+      prevHash: 'GENESIS',
       actorId: actorEmail,
       actorRole: 'admin',
       eventType: enabled ? 'kill_switch.enabled' : 'kill_switch.disabled',
@@ -593,6 +599,8 @@ export const mockAdapter = {
     user.updatedAt = new Date().toISOString();
     mockStore.auditLogs.unshift({
       id: makeId('aud'),
+      orgId: 'org-default',
+      prevHash: 'GENESIS',
       actorId: mockStore.users[0]?.email ?? 'admin',
       actorRole: 'admin',
       eventType: 'user.role_updated',

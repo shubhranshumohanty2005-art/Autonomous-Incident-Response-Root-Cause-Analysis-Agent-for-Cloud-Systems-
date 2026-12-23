@@ -31,8 +31,10 @@
             "open",
             "investigating",
             "awaiting_approval",
+            "mitigating",
             "mitigated",
-            "resolved"
+            "resolved",
+            "inconclusive"
           ]
         },
         "services": {

@@ -10,7 +10,7 @@ const auditLogSchema = new Schema(
     actorId: { type: String, required: true, maxlength: 160 },
     actorRole: {
       type: String,
-      enum: ['viewer', 'operator', 'admin', 'system'],
+      enum: ['viewer', 'operator', 'responder', 'approver', 'admin', 'system'],
       required: true,
     },
     eventType: { type: String, required: true, maxlength: 120 },
@@ -80,6 +80,7 @@ export const AuditLogModel: Model<AuditLogDoc> =
 export function toAuditLogDto(doc: AuditLogDoc): AuditLog {
   return {
     id: docId(doc._id),
+    orgId: 'org-default',
     actorId: doc.actorId,
     actorRole: doc.actorRole,
     eventType: doc.eventType,
@@ -88,6 +89,7 @@ export function toAuditLogDto(doc: AuditLogDoc): AuditLog {
     outcome: doc.outcome,
     ...(doc.ip != null ? { ip: doc.ip } : {}),
     ...(doc.requestId != null ? { requestId: doc.requestId } : {}),
+    prevHash: 'GENESIS',
     metadata: (doc.metadata as Record<string, unknown>) ?? {},
     createdAt: toIsoRequired(doc.createdAt),
   };

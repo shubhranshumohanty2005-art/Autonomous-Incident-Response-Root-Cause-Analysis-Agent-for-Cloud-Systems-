@@ -27,11 +27,14 @@ const T_PLUS_15M = '2026-12-23T15:15:00.000Z';
 
 export const MOCK_USER: User = {
   id: 'usr-mock-admin-01',
+  orgId: 'org-default',
   firebaseUid: 'fb-uid-mock-admin-01',
   email: 'oncall-demo@opspilot.local',
   name: 'Demo On-Call Admin',
   photo: null,
   role: 'admin',
+  emailVerified: true,
+  totpEnabled: false,
   lastLoginAt: NOW,
   createdAt: T_MINUS_12M,
   updatedAt: NOW,
@@ -222,6 +225,7 @@ export const MOCK_AGENT_STEPS: AgentStep[] = [
 export const MOCK_ACTIONS: Action[] = [
   {
     id: 'act-mock-01',
+    orgId: 'org-default',
     incidentId: 'inc-mock-001',
     type: 'rollback',
     params: {
@@ -230,6 +234,10 @@ export const MOCK_ACTIONS: Action[] = [
       currentSha: '9f8e7d6c5b4a',
     },
     risk: 'medium',
+    currentVersion: '9f8e7d6c5b4a',
+    targetVersion: '1a2b3c4d5e6f',
+    actionHash: null,
+    idempotencyKey: 'idem-mock-act-01',
     dryRunResult: {
       summary: 'MOCK: Would roll back checkout from 9f8e7d6c5b4a to 1a2b3c4d5e6f.',
       expectedEffect: 'Restores 2000ms payment client timeout and clears 5xx burst.',
@@ -315,12 +323,14 @@ export const MOCK_API_KEYS: ApiKey[] = [
 export const MOCK_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'aud-mock-01',
+    orgId: 'org-default',
     actorId: 'opspilot-synthesizer',
     actorRole: 'system',
     eventType: 'action.proposed',
     resourceType: 'action',
     resourceId: 'act-mock-01',
     outcome: 'succeeded',
+    prevHash: 'GENESIS',
     metadata: { risk: 'medium', type: 'rollback', mock: true },
     createdAt: NOW,
   },

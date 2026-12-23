@@ -94,6 +94,11 @@ export const INCIDENT_STATUS_META: Record<IncidentStatus, VisualMeta> = {
     className: 'bg-warn-bg text-warn border border-warn-border',
     iconKey: 'clock',
   },
+  mitigating: {
+    label: 'Mitigating',
+    className: 'bg-sev-low-bg text-sev-low border border-sev-low-border',
+    iconKey: 'activity',
+  },
   mitigated: {
     label: 'Mitigated',
     className: 'bg-sev-low-bg text-sev-low border border-sev-low-border',
@@ -103,6 +108,11 @@ export const INCIDENT_STATUS_META: Record<IncidentStatus, VisualMeta> = {
     label: 'Resolved',
     className: 'bg-ok-bg text-ok border border-ok-border',
     iconKey: 'check-circle',
+  },
+  inconclusive: {
+    label: 'Inconclusive',
+    className: 'bg-sev-info-bg text-sev-info border border-sev-info-border',
+    iconKey: 'help-circle',
   },
 };
 
@@ -175,7 +185,9 @@ export const RISK_META: Record<RiskLevel, VisualMeta> = {
 export const ROLE_RANK: Record<Role, number> = {
   viewer: 1,
   operator: 2,
-  admin: 3,
+  responder: 2,
+  approver: 3,
+  admin: 4,
 };
 
 export function hasRequiredRole(userRole: Role | undefined, required: Role): boolean {

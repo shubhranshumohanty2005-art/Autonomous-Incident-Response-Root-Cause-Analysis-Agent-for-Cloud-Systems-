@@ -18,6 +18,7 @@
         "provider": {
           "type": "string",
           "enum": [
+            "ollama",
             "groq",
             "nvidia",
             "routed",

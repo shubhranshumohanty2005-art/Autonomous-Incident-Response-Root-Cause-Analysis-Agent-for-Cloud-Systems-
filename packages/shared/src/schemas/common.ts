@@ -8,8 +8,8 @@ export type EntityId = z.infer<typeof EntityIdSchema>;
 export const IsoDateStringSchema = z.iso.datetime({ offset: true });
 export type IsoDateString = z.infer<typeof IsoDateStringSchema>;
 
-/** Role-based access control levels enforced on API routes and WebSocket events. */
-export const RoleSchema = z.enum(['viewer', 'operator', 'admin']);
+/** Role-based access control levels (PDF enterprise 4-role model + legacy `operator` alias). */
+export const RoleSchema = z.enum(['viewer', 'operator', 'responder', 'approver', 'admin']);
 export type Role = z.infer<typeof RoleSchema>;
 
 /** Incident and alert severity levels (paired with icon + label in UI). */
@@ -20,13 +20,15 @@ export type Severity = z.infer<typeof SeveritySchema>;
 export const HealthStatusSchema = z.enum(['healthy', 'degraded', 'down', 'unknown']);
 export type HealthStatus = z.infer<typeof HealthStatusSchema>;
 
-/** Incident lifecycle states. */
+/** Incident lifecycle states (includes PDF `mitigating` and `inconclusive`). */
 export const IncidentStatusSchema = z.enum([
   'open',
   'investigating',
   'awaiting_approval',
+  'mitigating',
   'mitigated',
   'resolved',
+  'inconclusive',
 ]);
 export type IncidentStatus = z.infer<typeof IncidentStatusSchema>;
 
@@ -67,8 +69,8 @@ export const AgentNameSchema = z.enum([
 ]);
 export type AgentName = z.infer<typeof AgentNameSchema>;
 
-/** LLM provider identifiers (plus recorded offline mode). */
-export const LlmProviderSchema = z.enum(['groq', 'nvidia', 'recorded', 'local']);
+/** LLM provider identifiers (local Ollama default option + Groq/NVIDIA + recorded offline mode). */
+export const LlmProviderSchema = z.enum(['ollama', 'groq', 'nvidia', 'recorded', 'local']);
 export type LlmProvider = z.infer<typeof LlmProviderSchema>;
 
 /** Evidence source types collected during investigation. */

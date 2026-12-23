@@ -74,6 +74,7 @@ export const ActionModel: Model<ActionDoc> =
 export function toActionDto(doc: ActionDoc): Action {
   return {
     id: docId(doc._id),
+    orgId: 'org-default',
     incidentId: doc.incidentId,
     type: doc.type,
     params: doc.params as Action['params'],

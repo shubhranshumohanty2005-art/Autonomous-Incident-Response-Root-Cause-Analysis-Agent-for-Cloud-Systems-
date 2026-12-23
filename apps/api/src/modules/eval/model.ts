@@ -29,7 +29,11 @@ const evalRunSchema = new Schema(
   {
     label: { type: String, required: true, maxlength: 160 },
     config: {
-      provider: { type: String, enum: ['groq', 'nvidia', 'routed', 'recorded'], required: true },
+      provider: {
+        type: String,
+        enum: ['ollama', 'groq', 'nvidia', 'routed', 'recorded'],
+        required: true,
+      },
       mode: { type: String, enum: ['multi_agent', 'single_agent'], required: true },
       ragEnabled: { type: Boolean, required: true },
       scenarioCount: { type: Number, min: 1, required: true },

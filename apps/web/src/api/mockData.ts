@@ -44,6 +44,9 @@ export const SEED_MOCK_USERS: User[] = [
   MOCK_USER,
   {
     id: 'usr-mock-operator-01',
+    orgId: 'org-default',
+    emailVerified: true,
+    totpEnabled: false,
     firebaseUid: 'fb-uid-mock-operator-01',
     email: 'sre-operator@opspilot.local',
     name: 'Sam Patel (Mock Operator)',
@@ -55,6 +58,9 @@ export const SEED_MOCK_USERS: User[] = [
   },
   {
     id: 'usr-mock-viewer-01',
+    orgId: 'org-default',
+    emailVerified: true,
+    totpEnabled: false,
     firebaseUid: 'fb-uid-mock-viewer-01',
     email: 'observer@opspilot.local',
     name: 'Maya Chen (Mock Viewer)',
@@ -306,6 +312,7 @@ export const SEED_MOCK_ACTIONS: Action[] = [
   },
   {
     id: 'act-mock-02',
+    orgId: 'org-default',
     incidentId: 'inc-mock-002',
     type: 'scale',
     params: {
@@ -337,6 +344,7 @@ export const SEED_MOCK_ACTIONS: Action[] = [
   },
   {
     id: 'act-mock-03',
+    orgId: 'org-default',
     incidentId: 'inc-mock-001',
     type: 'feature_flag',
     params: {
@@ -465,6 +473,8 @@ export const SEED_MOCK_AUDIT_LOGS: AuditLog[] = [
   ...MOCK_AUDIT_LOGS,
   {
     id: 'aud-mock-02',
+    orgId: 'org-default',
+    prevHash: 'GENESIS',
     actorId: MOCK_USER.email,
     actorRole: 'admin',
     eventType: 'auth.login',
@@ -476,6 +486,8 @@ export const SEED_MOCK_AUDIT_LOGS: AuditLog[] = [
   },
   {
     id: 'aud-mock-03',
+    orgId: 'org-default',
+    prevHash: 'GENESIS',
     actorId: 'usr-mock-viewer-01',
     actorRole: 'viewer',
     eventType: 'action.approve_attempt',

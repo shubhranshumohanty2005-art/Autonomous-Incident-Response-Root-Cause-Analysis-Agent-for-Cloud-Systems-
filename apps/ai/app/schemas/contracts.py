@@ -5,10 +5,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Role = Literal["viewer", "operator", "admin"]
+Role = Literal["viewer", "operator", "responder", "approver", "admin"]
 Severity = Literal["info", "low", "medium", "high", "critical"]
 HealthStatus = Literal["healthy", "degraded", "down", "unknown"]
-IncidentStatus = Literal["open", "investigating", "awaiting_approval", "mitigated", "resolved"]
+IncidentStatus = Literal[
+    "open",
+    "investigating",
+    "awaiting_approval",
+    "mitigating",
+    "mitigated",
+    "resolved",
+    "inconclusive",
+]
 RiskLevel = Literal["low", "medium", "high"]
 ActionStatus = Literal[
     "pending",
@@ -34,7 +42,7 @@ AgentName = Literal[
     "postmortem",
     "chat",
 ]
-LlmProvider = Literal["groq", "nvidia", "recorded", "local"]
+LlmProvider = Literal["ollama", "groq", "nvidia", "recorded", "local"]
 EvidenceType = Literal[
     "log",
     "metric",
@@ -64,11 +72,14 @@ class TimeRange(OpenContractModel):
 
 class User(OpenContractModel):
     id: str
+    orgId: str = "org-default"
     firebaseUid: str
     email: str
     name: str
     photo: str | None = None
     role: Role
+    emailVerified: bool = False
+    totpEnabled: bool = False
     lastLoginAt: datetime | None = None
     createdAt: datetime
     updatedAt: datetime
@@ -250,10 +261,15 @@ class DryRunResult(OpenContractModel):
 
 class Action(OpenContractModel):
     id: str
+    orgId: str = "org-default"
     incidentId: str
     type: ActionType
     params: RestartParams | RollbackParams | ScaleParams | FeatureFlagParams
     risk: RiskLevel
+    currentVersion: str | None = None
+    targetVersion: str | None = None
+    actionHash: str | None = None
+    idempotencyKey: str | None = None
     dryRunResult: DryRunResult | None = None
     status: ActionStatus
     requestedBy: str
@@ -352,6 +368,7 @@ class ApiKey(OpenContractModel):
 
 class AuditLog(OpenContractModel):
     id: str
+    orgId: str = "org-default"
     actorId: str
     actorRole: Role | Literal["system"]
     eventType: str
@@ -360,6 +377,8 @@ class AuditLog(OpenContractModel):
     outcome: Literal["allowed", "denied", "succeeded", "failed"]
     ip: str | None = None
     requestId: str | None = None
+    prevHash: str = "GENESIS"
+    entryHash: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     createdAt: datetime
 
@@ -381,7 +400,7 @@ class EvalScenarioResult(OpenContractModel):
 
 
 class EvalRunConfig(OpenContractModel):
-    provider: Literal["groq", "nvidia", "routed", "recorded"]
+    provider: Literal["ollama", "groq", "nvidia", "routed", "recorded"]
     mode: Literal["multi_agent", "single_agent"]
     ragEnabled: bool
     scenarioCount: int = Field(ge=1)

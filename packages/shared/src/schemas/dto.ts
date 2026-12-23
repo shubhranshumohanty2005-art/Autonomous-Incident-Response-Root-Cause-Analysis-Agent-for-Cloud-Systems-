@@ -199,8 +199,26 @@ export const DryRunActionResponseSchema = z.object({
   requiredRole: RoleSchema,
 });
 
+export const ApproveActionRequestSchema = z.object({
+  totpCode: z
+    .string()
+    .regex(/^\d{6}$/, 'TOTP must be a 6-digit numeric code')
+    .optional(),
+  actionHash: z.string().max(128).optional(),
+});
+
 export const RejectActionRequestSchema = z.object({
   reason: z.string().min(3).max(1000),
+});
+
+export const TotpSetupResponseSchema = z.object({
+  otpauthUri: z.string().min(10),
+  manualEntryKey: z.string().min(8),
+  recoveryCodes: z.array(z.string()).length(10),
+});
+
+export const TotpVerifyRequestSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'TOTP must be a 6-digit numeric code'),
 });
 
 export const KillSwitchRequestSchema = z.object({

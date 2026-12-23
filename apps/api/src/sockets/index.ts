@@ -27,8 +27,10 @@ export interface AttachedSockets {
 
 const ROLE_ROOMS: Record<Role, string[]> = {
   viewer: ['role:viewer'],
-  operator: ['role:viewer', 'role:operator'],
-  admin: ['role:viewer', 'role:operator', 'role:admin'],
+  operator: ['role:viewer', 'role:operator', 'role:responder'],
+  responder: ['role:viewer', 'role:operator', 'role:responder'],
+  approver: ['role:viewer', 'role:operator', 'role:responder', 'role:approver'],
+  admin: ['role:viewer', 'role:operator', 'role:responder', 'role:approver', 'role:admin'],
 };
 
 export function attachSocketServer(

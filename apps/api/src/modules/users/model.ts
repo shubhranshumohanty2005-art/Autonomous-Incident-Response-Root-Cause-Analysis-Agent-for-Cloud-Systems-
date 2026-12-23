@@ -8,7 +8,12 @@ const userSchema = new Schema(
     email: { type: String, required: true, trim: true, lowercase: true },
     name: { type: String, required: true, trim: true, maxlength: 160 },
     photo: { type: String, default: null },
-    role: { type: String, enum: ['viewer', 'operator', 'admin'], required: true, default: 'viewer' },
+    role: {
+      type: String,
+      enum: ['viewer', 'operator', 'responder', 'approver', 'admin'],
+      required: true,
+      default: 'viewer',
+    },
     lastLoginAt: { type: Date, default: null },
   },
   {
@@ -35,11 +40,14 @@ export const UserModel: Model<UserDoc> =
 export function toUserDto(doc: UserDoc): User {
   return {
     id: docId(doc._id),
+    orgId: 'org-default',
     firebaseUid: doc.firebaseUid,
     email: doc.email,
     name: doc.name,
     photo: doc.photo ?? null,
     role: doc.role,
+    emailVerified: false,
+    totpEnabled: false,
     lastLoginAt: toIso(doc.lastLoginAt),
     createdAt: toIsoRequired(doc.createdAt),
     updatedAt: toIsoRequired(doc.updatedAt),

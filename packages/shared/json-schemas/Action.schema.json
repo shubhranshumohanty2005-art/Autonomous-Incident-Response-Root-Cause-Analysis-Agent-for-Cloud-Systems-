@@ -7,6 +7,12 @@
       "minLength": 1,
       "maxLength": 128
     },
+    "orgId": {
+      "default": "org-default",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
     "incidentId": {
       "type": "string",
       "minLength": 1,
@@ -126,6 +132,50 @@
         "low",
         "medium",
         "high"
+      ]
+    },
+    "currentVersion": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "targetVersion": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actionHash": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "idempotencyKey": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "dryRunResult": {
@@ -288,6 +338,7 @@
   },
   "required": [
     "id",
+    "orgId",
     "incidentId",
     "type",
     "params",
