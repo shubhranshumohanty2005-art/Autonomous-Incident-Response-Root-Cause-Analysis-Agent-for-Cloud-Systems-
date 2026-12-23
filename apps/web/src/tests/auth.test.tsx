@@ -30,6 +30,23 @@ describe('Auth: Login & 6-box Email OTP', () => {
     expect(screen.getByRole('button', { name: /\[MOCK\] Instant Sign-In/i })).toBeInTheDocument();
   });
 
+  it('switches to Create account tab and validates name and password length', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<LoginPage />, { route: '/login' });
+
+    await user.click(screen.getByRole('tab', { name: /Create account/i }));
+    expect(screen.getByRole('heading', { name: /Create your OpsPilot account/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign up with Google/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Full name/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Full name/i), 'Alex Rivera');
+    await user.type(screen.getByLabelText(/Work email/i), 'alex@example.com');
+    await user.type(screen.getByLabelText(/Password/i), 'short');
+    await user.click(screen.getByRole('button', { name: /Create account & send OTP/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/at least 8 characters/i);
+  });
+
   it('supports pasting a 6-digit OTP code across all 6 boxes and verifying', async () => {
     const user = userEvent.setup();
     useAuthStore.setState({

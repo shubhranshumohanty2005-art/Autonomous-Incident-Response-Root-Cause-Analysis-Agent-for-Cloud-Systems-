@@ -1,17 +1,29 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Activity, AlertCircle, FlaskConical, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { env } from '@/lib/env';
-import { signInWithGooglePopup } from '@/lib/firebase';
+import {
+  signInWithEmailPassword,
+  signInWithGooglePopup,
+  signUpWithEmailPassword,
+} from '@/lib/firebase';
 import { apiClient } from '@/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
-import { Button, Card, CardContent, MockBanner } from '@/components/ui';
+import { Button, Card, CardContent, Input, MockBanner } from '@/components/ui';
+
+type AuthMode = 'signin' | 'signup';
 
 export function LoginPage() {
+  const [mode, setMode] = useState<AuthMode>('signin');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [loadingEmail, setLoadingEmail] = useState(false);
   const [loadingMock, setLoadingMock] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const setOtpChallenge = useAuthStore((s) => s.setOtpChallenge);
   const setSession = useAuthStore((s) => s.setSession);
   const theme = useUiStore((s) => s.theme);
@@ -20,6 +32,8 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from ?? '/dashboard';
+
+  const isBusy = loadingGoogle || loadingEmail || loadingMock;
 
   const handleSessionResponse = (res: Awaited<ReturnType<typeof apiClient.createSession>>) => {
     if (res.status === 'authenticated' && res.user && res.csrfToken) {
@@ -55,6 +69,50 @@ export function LoginPage() {
     }
   };
 
+  const handleEmailSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (mode === 'signup') {
+      if (!name.trim()) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters long.');
+        return;
+      }
+    } else if (!password) {
+      setError('Please enter your password.');
+      return;
+    }
+
+    setLoadingEmail(true);
+    try {
+      const idToken =
+        mode === 'signup'
+          ? await signUpWithEmailPassword({ name, email: trimmedEmail, password })
+          : await signInWithEmailPassword({ email: trimmedEmail, password });
+      const res = await apiClient.createSession(idToken);
+      handleSessionResponse(res);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : mode === 'signup'
+            ? 'Unable to create account. Please retry.'
+            : 'Unable to sign in. Please retry.',
+      );
+    } finally {
+      setLoadingEmail(false);
+    }
+  };
+
   const handleMockSignIn = async (skipOtp = false) => {
     setError(null);
     setLoadingMock(true);
@@ -81,6 +139,11 @@ export function LoginPage() {
     } finally {
       setLoadingMock(false);
     }
+  };
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setError(null);
   };
 
   return (
@@ -114,7 +177,7 @@ export function LoginPage() {
               <ShieldCheck className="h-6 w-6 text-accent" aria-hidden="true" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-fg">
-              Sign in to OpsPilot
+              {mode === 'signup' ? 'Create your OpsPilot account' : 'Sign in to OpsPilot'}
             </h1>
             <p className="text-sm text-fg-muted">
               Autonomous Incident Response &amp; Root-Cause Analysis Control Room
@@ -123,6 +186,39 @@ export function LoginPage() {
 
           <Card className="border-border-strong">
             <CardContent className="p-6 space-y-4">
+              <div
+                role="tablist"
+                aria-label="Authentication mode"
+                className="grid grid-cols-2 rounded-lg border border-border bg-surface-muted p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signin'}
+                  onClick={() => switchMode('signin')}
+                  className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'signin'
+                      ? 'bg-surface text-fg shadow-sm'
+                      : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signup'}
+                  onClick={() => switchMode('signup')}
+                  className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'signup'
+                      ? 'bg-surface text-fg shadow-sm'
+                      : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  Create account
+                </button>
+              </div>
+
               {error && (
                 <div
                   role="alert"
@@ -138,10 +234,79 @@ export function LoginPage() {
                 size="lg"
                 className="w-full"
                 loading={loadingGoogle}
+                disabled={isBusy && !loadingGoogle}
                 onClick={handleGoogleSignIn}
               >
-                Sign in with Google
+                {mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
               </Button>
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-1 border-t border-border" />
+                <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                  or with email
+                </span>
+                <div className="flex-1 border-t border-border" />
+              </div>
+
+              <form onSubmit={handleEmailSubmit} className="space-y-3" noValidate>
+                {mode === 'signup' && (
+                  <div className="space-y-1">
+                    <label htmlFor="auth-name" className="block text-xs font-medium text-fg-secondary">
+                      Full name
+                    </label>
+                    <Input
+                      id="auth-name"
+                      type="text"
+                      autoComplete="name"
+                      placeholder="Alex Rivera"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      disabled={isBusy}
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label htmlFor="auth-email" className="block text-xs font-medium text-fg-secondary">
+                    Work email
+                  </label>
+                  <Input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={isBusy}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-fg-secondary">
+                    Password
+                  </label>
+                  <Input
+                    id="auth-password"
+                    type="password"
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={isBusy}
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="lg"
+                  className="w-full"
+                  loading={loadingEmail}
+                  disabled={isBusy && !loadingEmail}
+                >
+                  {mode === 'signup' ? 'Create account & send OTP' : 'Sign in with email'}
+                </Button>
+              </form>
 
               {!env.isFirebaseConfigured && (
                 <p className="text-[11px] text-fg-muted text-center leading-relaxed">
@@ -179,8 +344,8 @@ export function LoginPage() {
               <div className="pt-3 border-t border-border flex items-start gap-2 text-[11px] text-fg-muted">
                 <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-accent" aria-hidden="true" />
                 <span>
-                  Protected by Firebase Google Sign-In + mandatory 6-digit email OTP second factor
-                  with httpOnly SameSite=Strict sessions.
+                  Protected by Firebase Auth (Google or Email/Password) + mandatory 6-digit email
+                  OTP second factor with httpOnly SameSite=Strict sessions.
                 </span>
               </div>
             </CardContent>
