@@ -10,7 +10,7 @@ import {
   type IncidentCreatedEvent,
   type IncidentUpdatedEvent,
   type ServerToClientEvents,
-} from '@opspilot/shared';
+} from '@opspilot/shared/contracts';
 import { env } from './env';
 import type { Action, IncidentDetailResponse, PaginatedResponse } from '@/api/types';
 
