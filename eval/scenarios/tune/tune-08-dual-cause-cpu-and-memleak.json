@@ -1,0 +1,166 @@
+{
+  "scenario_id": "tune-08-dual-cause-cpu-and-memleak",
+  "split": "tune",
+  "category": "dual_cause",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "catalog",
+  "culprit_services": [
+    "catalog",
+    "payment"
+  ],
+  "root_cause_type": "dual_cause",
+  "expected_action": "scale",
+  "expected_action_params": {
+    "services": [
+      "catalog",
+      "payment"
+    ],
+    "note": "Independent CPU spike + memory leak"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.88,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 790.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 45,
+        "log_novelty_score": 0.22,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "slow responses from catalog and payment"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.84,
+        "cpu_ratio": 0.89,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 640.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 10,
+        "log_novelty_score": 0.65,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "cpu_pressure ratio=0.89"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.7
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "checkout health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.8,
+        "cpu_ratio": 0.12,
+        "memory_mb": 93.0,
+        "memory_growth_mb_per_min": 6.4,
+        "error_rate": 0.002,
+        "latency_p95_ms": 510.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 18,
+        "log_novelty_score": 0.68,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "memory_pressure rss_mb=93.0"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.72
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighCPU",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 30
+      },
+      {
+        "alertname": "MemoryLeak",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 38
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 55
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 72
+      },
+      {
+        "alertname": "MemoryLeak",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 90
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 5,
+  "grouped_expected_incidents": 2,
+  "notes": "Two simultaneous independent root causes (catalog CPU spike + payment memory leak)."
+}

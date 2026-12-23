@@ -1,0 +1,167 @@
+{
+  "scenario_id": "test-21-dual-cause-bad-deploy-and-db-slowdown",
+  "split": "test",
+  "category": "dual_cause",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "checkout",
+  "culprit_services": [
+    "checkout",
+    "catalog"
+  ],
+  "root_cause_type": "dual_cause",
+  "expected_action": "rollback",
+  "expected_action_params": {
+    "services": [
+      "checkout",
+      "catalog"
+    ],
+    "note": "Simultaneous checkout bad deploy + catalog DB slowdown"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.9,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.16,
+        "latency_p95_ms": 1360.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 35,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "checkout 504 and catalog slow"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.81,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 1320.0,
+        "db_query_p95_ms": 1240.0,
+        "onset_offset_sec": 14,
+        "log_novelty_score": 0.67,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "db_slow_query duration_ms=1240"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.77
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.86,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.24,
+        "latency_p95_ms": 520.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 10,
+        "log_novelty_score": 0.86,
+        "new_error_templates": [],
+        "deploy_recent": true,
+        "deploy_age_sec": 115,
+        "deploy_sha": "deadbeef1234",
+        "deploy_message": "reduce payment timeout",
+        "log_samples": [
+          "deploy_activated sha=deadbeef1234",
+          "upstream_timeout calling payment"
+        ],
+        "trace_error_ratio": 0.25,
+        "similar_incident_score": 0.82
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "UpstreamTimeoutSpike",
+        "service": "checkout",
+        "severity": "critical",
+        "starts_at_offset_sec": 30
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "checkout",
+        "severity": "critical",
+        "starts_at_offset_sec": 36
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 38
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 52
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "gateway",
+        "severity": "critical",
+        "starts_at_offset_sec": 55
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 5,
+  "grouped_expected_incidents": 2,
+  "notes": "Simultaneous checkout bad deploy and catalog DB slowdown affecting gateway through both paths."
+}

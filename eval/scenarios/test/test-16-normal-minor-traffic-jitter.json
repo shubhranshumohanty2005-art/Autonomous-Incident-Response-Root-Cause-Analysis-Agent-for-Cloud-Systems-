@@ -1,0 +1,126 @@
+{
+  "scenario_id": "test-16-normal-minor-traffic-jitter",
+  "split": "test",
+  "category": "normal_control",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": null,
+  "culprit_services": [],
+  "root_cause_type": "healthy",
+  "expected_action": "none",
+  "expected_action_params": {},
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.28,
+        "cpu_ratio": 0.3,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 110.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "minor traffic bump handled"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.22,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 85.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "catalog health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "checkout health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 0,
+  "grouped_expected_incidents": 0,
+  "notes": "Benign minor traffic jitter below alert thresholds; must produce zero incidents."
+}

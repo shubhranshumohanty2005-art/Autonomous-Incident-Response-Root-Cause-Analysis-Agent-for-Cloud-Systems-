@@ -1,0 +1,160 @@
+{
+  "scenario_id": "test-06-memory-leak-checkout-session-leak",
+  "split": "test",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "checkout",
+  "culprit_services": [
+    "checkout"
+  ],
+  "root_cause_type": "memory_leak",
+  "expected_action": "restart",
+  "expected_action_params": {
+    "service": "checkout",
+    "reason": "Clear leaked session maps"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.82,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 570.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 45,
+        "log_novelty_score": 0.16,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "checkout latency degraded"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "catalog health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.79,
+        "cpu_ratio": 0.12,
+        "memory_mb": 91.0,
+        "memory_growth_mb_per_min": 5.4,
+        "error_rate": 0.002,
+        "latency_p95_ms": 480.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 13,
+        "log_novelty_score": 0.71,
+        "new_error_templates": [
+          "gc pause exceeded 400ms",
+          "memory buffer retained after request"
+        ],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "memory_pressure service=checkout rss_mb=91.0",
+          "heap growth monotonic"
+        ],
+        "trace_error_ratio": 0.06,
+        "similar_incident_score": 0.76
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "MemoryLeak",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 39
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 59
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 78
+      },
+      {
+        "alertname": "MemoryLeak",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 105
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 4,
+  "grouped_expected_incidents": 1,
+  "notes": "Checkout retains completed cart session objects in global Map."
+}

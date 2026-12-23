@@ -1,0 +1,155 @@
+{
+  "scenario_id": "test-17-misleading-deploy-before-db-slowdown",
+  "split": "test",
+  "category": "misleading_deploy",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "catalog",
+  "culprit_services": [
+    "catalog"
+  ],
+  "root_cause_type": "db_slowdown",
+  "expected_action": "feature_flag",
+  "expected_action_params": {
+    "service": "catalog",
+    "flagKey": "catalog_cache",
+    "enabled": true
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.86,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 1400.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 40,
+        "log_novelty_score": 0.19,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "gateway p95 elevated waiting on catalog"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.81,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 1340.0,
+        "db_query_p95_ms": 1260.0,
+        "onset_offset_sec": 12,
+        "log_novelty_score": 0.69,
+        "new_error_templates": [
+          "db_slow_query duration_ms>1000"
+        ],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "db_slow_query service=catalog duration_ms=1260",
+          "connection pool wait high"
+        ],
+        "trace_error_ratio": 0.08,
+        "similar_incident_score": 0.78
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.18,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.09,
+        "new_error_templates": [],
+        "deploy_recent": true,
+        "deploy_age_sec": 65,
+        "deploy_sha": "cc22dd33ee44",
+        "deploy_message": "chore: bump telemetry label version",
+        "log_samples": [
+          "deploy_activated sha=cc22dd33ee44",
+          "checkout healthy"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 32
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 54
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 80
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Harmless deploy on checkout occurred 65s ago right before unrelated catalog DB slowdown."
+}
