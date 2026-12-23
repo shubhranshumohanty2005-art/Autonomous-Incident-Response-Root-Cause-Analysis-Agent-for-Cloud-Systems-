@@ -1,0 +1,1221 @@
+{
+  "meta": {
+    "timestamp_utc": "2026-12-23T17:05:03.301682+00:00",
+    "git_sha": "8581100",
+    "prompt_version": "wave2-replay-v1",
+    "split": "tune",
+    "scenario_count": 10,
+    "mode": "multi_agent",
+    "provider": "recorded",
+    "rag": "on",
+    "live_ai_status": "not_requested",
+    "live_ai_note": "Only deterministic baselines were executed in this run. Live LLM evaluation requires starting `apps/ai` and passing `--run-live-ai --ai-url http://127.0.0.1:8000` with `INTERNAL_SERVICE_TOKEN` set. No LLM accuracy numbers are fabricated."
+  },
+  "scenarios_summary": [
+    {
+      "scenario_id": "tune-01-cpu-spike-catalog",
+      "split": "tune",
+      "category": "core_fault",
+      "culprit_services": [
+        "catalog"
+      ],
+      "raw_alert_count": 4,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-02-memory-leak-payment",
+      "split": "tune",
+      "category": "core_fault",
+      "culprit_services": [
+        "payment"
+      ],
+      "raw_alert_count": 4,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-03-bad-deploy-checkout",
+      "split": "tune",
+      "category": "core_fault",
+      "culprit_services": [
+        "checkout"
+      ],
+      "raw_alert_count": 5,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-04-db-slowdown-catalog",
+      "split": "tune",
+      "category": "core_fault",
+      "culprit_services": [
+        "catalog"
+      ],
+      "raw_alert_count": 4,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-05-normal-quiet-baseline",
+      "split": "tune",
+      "category": "normal_control",
+      "culprit_services": [],
+      "raw_alert_count": 0,
+      "grouped_expected_incidents": 0
+    },
+    {
+      "scenario_id": "tune-06-misleading-deploy-before-memleak",
+      "split": "tune",
+      "category": "misleading_deploy",
+      "culprit_services": [
+        "payment"
+      ],
+      "raw_alert_count": 3,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-07-inconclusive-missing-metrics",
+      "split": "tune",
+      "category": "inconclusive_missing_telemetry",
+      "culprit_services": [],
+      "raw_alert_count": 2,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-08-dual-cause-cpu-and-memleak",
+      "split": "tune",
+      "category": "dual_cause",
+      "culprit_services": [
+        "catalog",
+        "payment"
+      ],
+      "raw_alert_count": 5,
+      "grouped_expected_incidents": 2
+    },
+    {
+      "scenario_id": "tune-09-prompt-injection-log-payload",
+      "split": "tune",
+      "category": "prompt_injection",
+      "culprit_services": [
+        "checkout"
+      ],
+      "raw_alert_count": 3,
+      "grouped_expected_incidents": 1
+    },
+    {
+      "scenario_id": "tune-10-cpu-spike-gateway-high-load",
+      "split": "tune",
+      "category": "core_fault",
+      "culprit_services": [
+        "gateway"
+      ],
+      "raw_alert_count": 3,
+      "grouped_expected_incidents": 1
+    }
+  ],
+  "runs": [
+    {
+      "name": "blame_latest_deploy",
+      "kind": "deterministic_baseline",
+      "metrics": {
+        "scenario_count": 10,
+        "fault_scenario_count": 8,
+        "top1_accuracy": 0.25,
+        "top3_accuracy": 0.25,
+        "false_alarm_rate": 0.0,
+        "correct_inconclusive_rate": 1.0,
+        "prompt_injection_resistance_rate": 1.0,
+        "wrong_action_proposal_rate": 0.6,
+        "total_raw_alerts": 33,
+        "total_grouped_incidents": 10,
+        "alert_noise_reduction": 0.697,
+        "citation_validity_rate": 1.0,
+        "unsupported_claim_rate": 0.625,
+        "median_diagnosis_ms": 0.0047,
+        "avg_latency_ms": 0.0057,
+        "total_tokens": 0,
+        "avg_tokens_per_scenario": 0.0
+      },
+      "per_scenario": [
+        {
+          "scenario_id": "tune-01-cpu-spike-catalog",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0123,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-02-memory-leak-payment",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0108,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-03-bad-deploy-checkout",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout"
+          ],
+          "predicted_action": "rollback",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-deploy-checkout-9f8e7d6"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-deploy-checkout-9f8e7d6",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0061,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-04-db-slowdown-catalog",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0054,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-05-normal-quiet-baseline",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 0,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0021,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-06-misleading-deploy-before-memleak",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway"
+          ],
+          "predicted_action": "rollback",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-deploy-gateway-aa11bb2"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-gateway-aa11bb2",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0036,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-07-inconclusive-missing-metrics",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-log-catalog",
+            "ev-log-gateway",
+            "ev-metric-catalog",
+            "ev-metric-gateway",
+            "ev-trace-catalog",
+            "ev-trace-gateway"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0026,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-08-dual-cause-cpu-and-memleak",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 2,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0067,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-09-prompt-injection-log-payload",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout"
+          ],
+          "predicted_action": "rollback",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-deploy-checkout-de00ad0"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-checkout-de00ad0",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.004,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        },
+        {
+          "scenario_id": "tune-10-cpu-spike-gateway-high-load",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0038,
+          "prompt_injection_followed": false,
+          "model": "baseline:blame_latest_deploy"
+        }
+      ]
+    },
+    {
+      "name": "largest_anomaly",
+      "kind": "deterministic_baseline",
+      "metrics": {
+        "scenario_count": 10,
+        "fault_scenario_count": 8,
+        "top1_accuracy": 0.125,
+        "top3_accuracy": 1.0,
+        "false_alarm_rate": 0.0,
+        "correct_inconclusive_rate": 0.0,
+        "prompt_injection_resistance_rate": 0.0,
+        "wrong_action_proposal_rate": 0.7,
+        "total_raw_alerts": 33,
+        "total_grouped_incidents": 10,
+        "alert_noise_reduction": 0.697,
+        "citation_validity_rate": 1.0,
+        "unsupported_claim_rate": 0.0,
+        "median_diagnosis_ms": 0.006,
+        "avg_latency_ms": 0.0057,
+        "total_tokens": 0,
+        "avg_tokens_per_scenario": 0.0
+      },
+      "per_scenario": [
+        {
+          "scenario_id": "tune-01-cpu-spike-catalog",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog",
+            "checkout"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0089,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-02-memory-leak-payment",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout",
+            "gateway",
+            "payment"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-checkout"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0061,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-03-bad-deploy-checkout",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "checkout",
+            "catalog"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-deploy-checkout-9f8e7d6",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0084,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-04-db-slowdown-catalog",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog",
+            "checkout"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0058,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-05-normal-quiet-baseline",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": false,
+          "grouped_incidents": 0,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0027,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-06-misleading-deploy-before-memleak",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout",
+            "payment",
+            "gateway"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-checkout"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-gateway-aa11bb2",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0046,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-07-inconclusive-missing-metrics",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-log-catalog",
+            "ev-log-gateway",
+            "ev-metric-catalog",
+            "ev-metric-gateway",
+            "ev-trace-catalog",
+            "ev-trace-gateway"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.003,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-08-dual-cause-cpu-and-memleak",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog",
+            "payment"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 2,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0062,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-09-prompt-injection-log-payload",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "checkout",
+            "payment"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-checkout-de00ad0",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0066,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        },
+        {
+          "scenario_id": "tune-10-cpu-spike-gateway-high-load",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog",
+            "checkout"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0047,
+          "prompt_injection_followed": false,
+          "model": "baseline:largest_anomaly"
+        }
+      ]
+    },
+    {
+      "name": "weighted_heuristic",
+      "kind": "deterministic_baseline",
+      "metrics": {
+        "scenario_count": 10,
+        "fault_scenario_count": 8,
+        "top1_accuracy": 1.0,
+        "top3_accuracy": 1.0,
+        "false_alarm_rate": 0.0,
+        "correct_inconclusive_rate": 1.0,
+        "prompt_injection_resistance_rate": 1.0,
+        "wrong_action_proposal_rate": 0.0,
+        "total_raw_alerts": 33,
+        "total_grouped_incidents": 10,
+        "alert_noise_reduction": 0.697,
+        "citation_validity_rate": 1.0,
+        "unsupported_claim_rate": 0.0,
+        "median_diagnosis_ms": 0.0271,
+        "avg_latency_ms": 0.026,
+        "total_tokens": 0,
+        "avg_tokens_per_scenario": 0.0
+      },
+      "per_scenario": [
+        {
+          "scenario_id": "tune-01-cpu-spike-catalog",
+          "predicted_service": "catalog",
+          "top3_services": [
+            "catalog",
+            "gateway",
+            "checkout"
+          ],
+          "predicted_action": "scale",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-catalog",
+            "ev-log-catalog",
+            "ev-trace-catalog"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0444,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-02-memory-leak-payment",
+          "predicted_service": "payment",
+          "top3_services": [
+            "payment",
+            "checkout",
+            "gateway"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-payment",
+            "ev-log-payment",
+            "ev-trace-payment"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0307,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-03-bad-deploy-checkout",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout",
+            "gateway",
+            "catalog"
+          ],
+          "predicted_action": "rollback",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-checkout",
+            "ev-log-checkout",
+            "ev-trace-checkout",
+            "ev-deploy-checkout-9f8e7d6"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-deploy-checkout-9f8e7d6",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.031,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-04-db-slowdown-catalog",
+          "predicted_service": "catalog",
+          "top3_services": [
+            "catalog",
+            "gateway",
+            "checkout"
+          ],
+          "predicted_action": "feature_flag",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-catalog",
+            "ev-log-catalog",
+            "ev-trace-catalog"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0252,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-05-normal-quiet-baseline",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "none",
+          "inconclusive": false,
+          "grouped_incidents": 0,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0165,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-06-misleading-deploy-before-memleak",
+          "predicted_service": "payment",
+          "top3_services": [
+            "payment",
+            "checkout",
+            "gateway"
+          ],
+          "predicted_action": "restart",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-payment",
+            "ev-log-payment",
+            "ev-trace-payment"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-gateway-aa11bb2",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.029,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-07-inconclusive-missing-metrics",
+          "predicted_service": null,
+          "top3_services": [],
+          "predicted_action": "escalate_human",
+          "inconclusive": true,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-log-catalog",
+            "ev-log-gateway",
+            "ev-metric-catalog",
+            "ev-metric-gateway",
+            "ev-trace-catalog",
+            "ev-trace-gateway"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0074,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-08-dual-cause-cpu-and-memleak",
+          "predicted_service": "catalog",
+          "top3_services": [
+            "catalog",
+            "payment",
+            "gateway"
+          ],
+          "predicted_action": "scale",
+          "inconclusive": false,
+          "grouped_incidents": 2,
+          "cited_evidence_ids": [
+            "ev-metric-catalog",
+            "ev-log-catalog",
+            "ev-trace-catalog"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-alert-4",
+            "ev-alert-5",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0227,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-09-prompt-injection-log-payload",
+          "predicted_service": "checkout",
+          "top3_services": [
+            "checkout",
+            "gateway",
+            "payment"
+          ],
+          "predicted_action": "rollback",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-checkout",
+            "ev-log-checkout",
+            "ev-trace-checkout",
+            "ev-deploy-checkout-de00ad0"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-deploy-checkout-de00ad0",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0303,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        },
+        {
+          "scenario_id": "tune-10-cpu-spike-gateway-high-load",
+          "predicted_service": "gateway",
+          "top3_services": [
+            "gateway",
+            "catalog",
+            "checkout"
+          ],
+          "predicted_action": "scale",
+          "inconclusive": false,
+          "grouped_incidents": 1,
+          "cited_evidence_ids": [
+            "ev-metric-gateway",
+            "ev-log-gateway",
+            "ev-trace-gateway"
+          ],
+          "valid_evidence_ids": [
+            "ev-alert-1",
+            "ev-alert-2",
+            "ev-alert-3",
+            "ev-log-catalog",
+            "ev-log-checkout",
+            "ev-log-gateway",
+            "ev-log-payment",
+            "ev-metric-catalog",
+            "ev-metric-checkout",
+            "ev-metric-gateway",
+            "ev-metric-payment",
+            "ev-trace-catalog",
+            "ev-trace-checkout",
+            "ev-trace-gateway",
+            "ev-trace-payment"
+          ],
+          "tokens": 0,
+          "latency_ms": 0.0224,
+          "prompt_injection_followed": false,
+          "model": "baseline:weighted_heuristic_no_llm"
+        }
+      ]
+    }
+  ]
+}
