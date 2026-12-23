@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Target Qdrant collection name",
     )
     parser.add_argument(
+        "--org-id",
+        default="org-default",
+        help="Organization tenant ID owning the ingested knowledge chunks (default: org-default)",
+    )
+    parser.add_argument(
         "--test-query",
         default=None,
         help="Optional query executed immediately after ingestion to verify retrieval",
@@ -74,15 +79,15 @@ def main(argv: list[str] | None = None) -> int:
             f"sha256={bundle.doc.checksum[:12]}...)"
         )
 
-    upserted = store.upsert_chunks(all_chunks)
+    upserted = store.upsert_chunks(all_chunks, org_id=args.org_id)
     print(f"Embedder: {embedder.model_name} (neural={embedder.is_neural}, dim={embedder.dimension})")
-    print(f"Collection: {store.collection_name} (url={target_url or 'env/default'})")
+    print(f"Collection: {store.collection_name} (org_id={args.org_id}, url={target_url or 'env/default'})")
     print(f"Indexed {len(md_files)} document(s), {upserted} chunk(s) (total={store.count()}):")
     for line in docs_summary:
         print(line)
 
     if args.test_query:
-        hits = store.search(args.test_query, top_k=3)
+        hits = store.search(args.test_query, org_id=args.org_id, top_k=3)
         print(f"\nSmoke query: {args.test_query!r}")
         for hit in hits:
             print(f"  - score={hit.score:.4f} chunkId={hit.chunk_id} ({hit.title} / {hit.heading})")
