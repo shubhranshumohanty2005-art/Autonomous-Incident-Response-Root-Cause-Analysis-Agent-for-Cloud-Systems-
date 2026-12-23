@@ -4,6 +4,7 @@ import { docId, toIsoRequired } from '../../lib/serialize.js';
 
 const serviceSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     name: { type: String, required: true, trim: true, maxlength: 64, match: /^[a-z0-9-]+$/ },
     owner: { type: String, required: true, trim: true, maxlength: 120 },
     tier: { type: String, enum: ['tier-0', 'tier-1', 'tier-2', 'tier-3'], required: true },
@@ -24,6 +25,8 @@ const serviceSchema = new Schema(
   },
 );
 
+serviceSchema.index({ orgId: 1, tier: 1, healthStatus: 1 });
+serviceSchema.index({ orgId: 1, name: 1 });
 serviceSchema.index({ tier: 1, healthStatus: 1 });
 serviceSchema.index({ name: 1 }, { unique: true });
 

@@ -16,6 +16,7 @@ const dryRunResultSchema = new Schema(
 
 const actionSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     incidentId: { type: String, required: true },
     type: {
       type: String,
@@ -24,6 +25,10 @@ const actionSchema = new Schema(
     },
     params: { type: Schema.Types.Mixed, required: true },
     risk: { type: String, enum: ['low', 'medium', 'high'], required: true },
+    currentVersion: { type: String, maxlength: 128, default: null },
+    targetVersion: { type: String, maxlength: 128, default: null },
+    actionHash: { type: String, maxlength: 128, default: null },
+    idempotencyKey: { type: String, maxlength: 128, default: null },
     dryRunResult: { type: dryRunResultSchema, default: null },
     status: {
       type: String,
@@ -42,7 +47,9 @@ const actionSchema = new Schema(
       default: 'pending',
     },
     requestedBy: { type: String, required: true, maxlength: 160 },
+    requestedById: { type: String, maxlength: 128, default: null },
     approvedBy: { type: String, maxlength: 160, default: null },
+    approvedById: { type: String, maxlength: 128, default: null },
     rejectionReason: { type: String, maxlength: 1000, default: null },
     expiresAt: { type: Date, required: true },
     executedAt: { type: Date, default: null },
@@ -58,6 +65,8 @@ const actionSchema = new Schema(
   },
 );
 
+actionSchema.index({ orgId: 1, status: 1, expiresAt: 1 });
+actionSchema.index({ orgId: 1, incidentId: 1, createdAt: -1 });
 actionSchema.index({ status: 1, expiresAt: 1 });
 actionSchema.index({ incidentId: 1, createdAt: -1 });
 
@@ -74,11 +83,15 @@ export const ActionModel: Model<ActionDoc> =
 export function toActionDto(doc: ActionDoc): Action {
   return {
     id: docId(doc._id),
-    orgId: 'org-default',
+    orgId: doc.orgId ?? 'org-default',
     incidentId: doc.incidentId,
     type: doc.type,
     params: doc.params as Action['params'],
     risk: doc.risk,
+    currentVersion: doc.currentVersion ?? null,
+    targetVersion: doc.targetVersion ?? null,
+    actionHash: doc.actionHash ?? null,
+    idempotencyKey: doc.idempotencyKey ?? null,
     dryRunResult: doc.dryRunResult
       ? {
           summary: doc.dryRunResult.summary,

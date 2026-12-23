@@ -10,6 +10,8 @@ import type { Logger } from 'pino';
 import type { z } from 'zod';
 import { Errors } from '../../lib/errors.js';
 import { buildPaginatedResult, toSkipLimit } from '../../lib/pagination.js';
+import { RESPONDER_ROLES } from '../../lib/rbac.js';
+import { redactTextForOrg } from '../../lib/redaction.js';
 import { requireRole } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import type { QueueManager } from '../../queues/index.js';
@@ -39,8 +41,9 @@ export function createIncidentsRouter(
     '/',
     validateRequest({ query: ListIncidentsQuerySchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const query = req.validatedQuery as z.infer<typeof ListIncidentsQuerySchema>;
-      const filter: Record<string, unknown> = {};
+      const filter: Record<string, unknown> = { orgId };
       if (query.status) filter['status'] = query.status;
       if (query.severity) filter['severity'] = query.severity;
       if (query.service) filter['services'] = query.service;
@@ -59,17 +62,18 @@ export function createIncidentsRouter(
   );
 
   router.get('/:id', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const id = String(req.params['id']);
-    const incident = await IncidentModel.findById(id);
+    const incident = await IncidentModel.findOne({ _id: id, orgId });
     if (!incident) {
       throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
     }
     const [evidence, hypotheses, agentSteps, actions, postmortem] = await Promise.all([
-      EvidenceModel.find({ incidentId: id }).sort({ createdAt: 1 }),
-      HypothesisModel.find({ incidentId: id }).sort({ rank: 1 }),
-      AgentStepModel.find({ incidentId: id }).sort({ stepIndex: 1 }),
-      ActionModel.find({ incidentId: id }).sort({ createdAt: -1 }),
-      PostmortemModel.findOne({ incidentId: id }).select({ _id: 1 }),
+      EvidenceModel.find({ incidentId: id, orgId }).sort({ createdAt: 1 }),
+      HypothesisModel.find({ incidentId: id, orgId }).sort({ rank: 1 }),
+      AgentStepModel.find({ incidentId: id, orgId }).sort({ stepIndex: 1 }),
+      ActionModel.find({ incidentId: id, orgId }).sort({ createdAt: -1 }),
+      PostmortemModel.findOne({ incidentId: id, orgId }).select({ _id: 1 }),
     ]);
 
     const payload = IncidentDetailResponseSchema.parse({
@@ -84,8 +88,9 @@ export function createIncidentsRouter(
   });
 
   router.get('/:id/timeline', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const id = String(req.params['id']);
-    const incident = await IncidentModel.findById(id);
+    const incident = await IncidentModel.findOne({ _id: id, orgId });
     if (!incident) {
       throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
     }
@@ -94,14 +99,15 @@ export function createIncidentsRouter(
     const windowEnd = incident.resolvedAt ?? new Date();
 
     const [alerts, deploys, steps, hypotheses, actions] = await Promise.all([
-      AlertModel.find({ incidentId: id }).sort({ startsAt: 1 }),
+      AlertModel.find({ incidentId: id, orgId }).sort({ startsAt: 1 }),
       DeploymentModel.find({
+        orgId,
         service: trusted({ $in: incident.services }),
         deployedAt: trusted({ $gte: windowStart, $lte: windowEnd }),
       }).sort({ deployedAt: 1 }),
-      AgentStepModel.find({ incidentId: id }).sort({ startedAt: 1 }),
-      HypothesisModel.find({ incidentId: id }).sort({ createdAt: 1 }),
-      ActionModel.find({ incidentId: id }).sort({ createdAt: 1 }),
+      AgentStepModel.find({ incidentId: id, orgId }).sort({ startedAt: 1 }),
+      HypothesisModel.find({ incidentId: id, orgId }).sort({ createdAt: 1 }),
+      ActionModel.find({ incidentId: id, orgId }).sort({ createdAt: 1 }),
     ]);
 
     const entries: Array<z.infer<typeof IncidentTimelineEntrySchema>> = [
@@ -152,31 +158,34 @@ export function createIncidentsRouter(
   });
 
   router.get('/:id/evidence', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const id = String(req.params['id']);
-    const exists = await IncidentModel.exists({ _id: id });
+    const exists = await IncidentModel.exists({ _id: id, orgId });
     if (!exists) {
       throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
     }
-    const docs = await EvidenceModel.find({ incidentId: id }).sort({ createdAt: 1 });
+    const docs = await EvidenceModel.find({ incidentId: id, orgId }).sort({ createdAt: 1 });
     res.status(200).json({ items: docs.map(toEvidenceDto) });
   });
 
   router.get('/:id/hypotheses', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const id = String(req.params['id']);
-    const exists = await IncidentModel.exists({ _id: id });
+    const exists = await IncidentModel.exists({ _id: id, orgId });
     if (!exists) {
       throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
     }
-    const docs = await HypothesisModel.find({ incidentId: id }).sort({ rank: 1 });
+    const docs = await HypothesisModel.find({ incidentId: id, orgId }).sort({ rank: 1 });
     res.status(200).json({ items: docs.map(toHypothesisDto) });
   });
 
   router.post(
     '/:id/reinvestigate',
-    requireRole('operator', 'admin'),
+    requireRole(...RESPONDER_ROLES),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const id = String(req.params['id']);
-      const incident = await IncidentModel.findById(id);
+      const incident = await IncidentModel.findOne({ _id: id, orgId });
       if (!incident) {
         throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
       }
@@ -186,6 +195,7 @@ export function createIncidentsRouter(
       await incident.save();
 
       const job = await queues.enqueueInvestigation({
+        orgId,
         incidentId: id,
         requestedBy: req.auth!.email,
         reason: 'Manual reinvestigation requested',
@@ -193,10 +203,11 @@ export function createIncidentsRouter(
       });
 
       const dto = toIncidentDto(incident);
-      emitter?.emitIncidentUpdated(dto, previousStatus);
+      emitter?.emitIncidentUpdated(dto, previousStatus, orgId);
 
       await recordAudit(
         {
+          orgId,
           actorId: req.auth!.userId,
           actorRole: req.auth!.role,
           eventType: 'incident.reinvestigate',
@@ -216,12 +227,13 @@ export function createIncidentsRouter(
 
   router.post(
     '/:id/resolve',
-    requireRole('operator', 'admin'),
+    requireRole(...RESPONDER_ROLES),
     validateRequest({ body: ResolveIncidentRequestSchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const id = String(req.params['id']);
       const { resolutionSummary } = req.validatedBody as z.infer<typeof ResolveIncidentRequestSchema>;
-      const incident = await IncidentModel.findById(id);
+      const incident = await IncidentModel.findOne({ _id: id, orgId });
       if (!incident) {
         throw Errors.notFound('Incident not found', 'INCIDENT_NOT_FOUND');
       }
@@ -229,14 +241,15 @@ export function createIncidentsRouter(
       const previousStatus = incident.status;
       incident.status = 'resolved';
       incident.resolvedAt = new Date();
-      incident.summary = resolutionSummary;
+      incident.summary = await redactTextForOrg(orgId, resolutionSummary);
       await incident.save();
 
       const dto = toIncidentDto(incident);
-      emitter?.emitIncidentUpdated(dto, previousStatus);
+      emitter?.emitIncidentUpdated(dto, previousStatus, orgId);
 
       await recordAudit(
         {
+          orgId,
           actorId: req.auth!.userId,
           actorRole: req.auth!.role,
           eventType: 'incident.resolve',

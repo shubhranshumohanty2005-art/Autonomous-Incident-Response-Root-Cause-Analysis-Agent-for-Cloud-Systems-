@@ -7,11 +7,13 @@ import { ServiceModel } from '../services/model.js';
 export function createTopologyRouter(): Router {
   const router = Router();
 
-  router.get('/', async (_req: Request, res: Response) => {
+  router.get('/', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const [services, openIncidents] = await Promise.all([
-      ServiceModel.find().sort({ tier: 1, name: 1 }),
+      ServiceModel.find({ orgId }).sort({ tier: 1, name: 1 }),
       IncidentModel.find({
-        status: trusted({ $in: ['open', 'investigating', 'awaiting_approval', 'mitigated'] }),
+        orgId,
+        status: trusted({ $in: ['open', 'investigating', 'awaiting_approval', 'mitigating', 'mitigated'] }),
       }).sort({ startedAt: -1 }),
     ]);
 

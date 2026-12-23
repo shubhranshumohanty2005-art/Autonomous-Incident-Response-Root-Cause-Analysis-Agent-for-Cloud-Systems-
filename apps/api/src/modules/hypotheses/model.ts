@@ -16,6 +16,7 @@ const scoreBreakdownSchema = new Schema(
 
 const hypothesisSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     incidentId: { type: String, required: true },
     culprit: { type: String, required: true, maxlength: 200 },
     summary: { type: String, required: true, maxlength: 2000 },
@@ -39,6 +40,7 @@ const hypothesisSchema = new Schema(
   },
 );
 
+hypothesisSchema.index({ orgId: 1, incidentId: 1, rank: 1 });
 hypothesisSchema.index({ incidentId: 1, rank: 1 });
 
 export type HypothesisDoc = InferSchemaType<typeof hypothesisSchema> & { _id: Types.ObjectId };

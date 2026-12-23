@@ -6,6 +6,7 @@ const THIRTY_DAYS_SECONDS = 30 * 24 * 60 * 60;
 
 const alertSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     fingerprint: { type: String, required: true, maxlength: 256 },
     service: { type: String, required: true, maxlength: 64 },
     signal: { type: String, enum: ['metric', 'log', 'trace', 'deploy', 'synthetic'], required: true },
@@ -26,6 +27,8 @@ const alertSchema = new Schema(
   },
 );
 
+alertSchema.index({ orgId: 1, fingerprint: 1, startsAt: -1 });
+alertSchema.index({ orgId: 1, service: 1, startsAt: -1 });
 alertSchema.index({ fingerprint: 1, startsAt: -1 });
 alertSchema.index({ service: 1, startsAt: -1 });
 alertSchema.index({ incidentId: 1 });

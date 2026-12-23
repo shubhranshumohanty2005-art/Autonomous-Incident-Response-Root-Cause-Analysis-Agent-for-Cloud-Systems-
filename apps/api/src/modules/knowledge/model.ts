@@ -4,6 +4,7 @@ import { docId, toIsoRequired } from '../../lib/serialize.js';
 
 const knowledgeDocSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     title: { type: String, required: true, maxlength: 240 },
     kind: {
       type: String,
@@ -24,6 +25,7 @@ const knowledgeDocSchema = new Schema(
   },
 );
 
+knowledgeDocSchema.index({ orgId: 1, kind: 1, services: 1 });
 knowledgeDocSchema.index({ kind: 1, services: 1 });
 knowledgeDocSchema.index({ sourcePath: 1 }, { unique: true });
 

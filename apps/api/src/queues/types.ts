@@ -8,6 +8,7 @@ export const QUEUE_NAMES = {
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 
 export interface AlertJobPayload {
+  orgId?: string;
   kind: 'alert' | 'deploy' | 'event';
   source: string;
   idempotencyKey?: string;
@@ -17,6 +18,7 @@ export interface AlertJobPayload {
 }
 
 export interface InvestigationJobPayload {
+  orgId?: string;
   incidentId: string;
   requestedBy: string;
   reason?: string;
@@ -24,9 +26,12 @@ export interface InvestigationJobPayload {
 }
 
 export interface RemediationJobPayload {
+  orgId?: string;
   actionId: string;
   incidentId: string;
   approvedBy: string;
+  actionHash?: string;
+  idempotencyKey?: string;
   type: 'restart' | 'rollback' | 'scale' | 'feature_flag';
   params: Record<string, unknown>;
   approvedAt: string;

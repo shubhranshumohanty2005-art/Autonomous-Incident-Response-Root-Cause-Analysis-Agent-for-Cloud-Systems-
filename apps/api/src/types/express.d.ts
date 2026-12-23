@@ -2,6 +2,7 @@ import type { Role } from '@opspilot/shared';
 
 export interface AuthenticatedContext {
   userId: string;
+  orgId: string;
   firebaseUid: string;
   email: string;
   name: string;
@@ -9,10 +10,12 @@ export interface AuthenticatedContext {
   sessionHash: string;
   csrfToken: string;
   trustedDevice: boolean;
+  refreshFamilyId?: string;
 }
 
 export interface VerifiedApiKeyContext {
   id: string;
+  orgId: string;
   name: string;
   prefix: string;
   scopes: Array<'ingest:alerts' | 'ingest:deploys' | 'ingest:events' | 'read:services'>;

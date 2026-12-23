@@ -6,6 +6,7 @@ const NINETY_DAYS_SECONDS = 90 * 24 * 60 * 60;
 
 const deploymentSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     service: { type: String, required: true, maxlength: 64 },
     commitSha: { type: String, required: true, minlength: 7, maxlength: 64 },
     previousSha: { type: String, default: null, maxlength: 64 },
@@ -26,6 +27,7 @@ const deploymentSchema = new Schema(
   },
 );
 
+deploymentSchema.index({ orgId: 1, service: 1, deployedAt: -1 });
 deploymentSchema.index({ service: 1, deployedAt: -1 });
 deploymentSchema.index({ commitSha: 1 });
 deploymentSchema.index({ service: 1, commitSha: 1 }, { unique: true });

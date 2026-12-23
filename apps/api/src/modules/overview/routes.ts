@@ -10,7 +10,8 @@ import { ServiceModel } from '../services/model.js';
 export function createOverviewRouter(actionsService: ActionsService): Router {
   const router = Router();
 
-  router.get('/', async (_req: Request, res: Response) => {
+  router.get('/', async (req: Request, res: Response) => {
+    const orgId = req.auth!.orgId;
     const [
       totalServices,
       healthyServices,
@@ -22,17 +23,18 @@ export function createOverviewRouter(actionsService: ActionsService): Router {
       totalIncidents,
       detectedIncidents,
     ] = await Promise.all([
-      ServiceModel.countDocuments(),
-      ServiceModel.countDocuments({ healthStatus: 'healthy' }),
+      ServiceModel.countDocuments({ orgId }),
+      ServiceModel.countDocuments({ orgId, healthStatus: 'healthy' }),
       IncidentModel.countDocuments({
-        status: trusted({ $in: ['open', 'investigating', 'awaiting_approval'] }),
+        orgId,
+        status: trusted({ $in: ['open', 'investigating', 'awaiting_approval', 'mitigating'] }),
       }),
-      ActionModel.countDocuments({ status: 'pending' }),
-      IncidentModel.find().sort({ startedAt: -1 }).limit(10),
-      actionsService.getKillSwitchState(),
-      AlertModel.countDocuments(),
-      IncidentModel.countDocuments(),
-      IncidentModel.find({ detectedAt: trusted({ $exists: true, $ne: null }) }).select({
+      ActionModel.countDocuments({ orgId, status: 'pending' }),
+      IncidentModel.find({ orgId }).sort({ startedAt: -1 }).limit(10),
+      actionsService.getKillSwitchState(orgId),
+      AlertModel.countDocuments({ orgId }),
+      IncidentModel.countDocuments({ orgId }),
+      IncidentModel.find({ orgId, detectedAt: trusted({ $exists: true, $ne: null }) }).select({
         startedAt: 1,
         detectedAt: 1,
       }),

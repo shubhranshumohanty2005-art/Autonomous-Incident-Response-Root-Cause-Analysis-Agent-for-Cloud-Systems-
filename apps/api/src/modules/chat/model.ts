@@ -19,13 +19,18 @@ const citationSchema = new Schema(
 
 const chatMessageSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     sessionId: { type: String, required: true },
     incidentId: { type: String, default: null },
     role: { type: String, enum: ['user', 'assistant', 'system'], required: true },
     content: { type: String, required: true, maxlength: 16000 },
     citations: { type: [citationSchema], default: [] },
     evidenceIds: { type: [String], default: [] },
-    provider: { type: String, enum: ['groq', 'nvidia', 'recorded', 'local'], default: undefined },
+    provider: {
+      type: String,
+      enum: ['ollama', 'groq', 'nvidia', 'recorded', 'local'],
+      default: undefined,
+    },
     model: { type: String, maxlength: 160, default: undefined },
     tokens: { type: Number, min: 0, default: undefined },
     timezone: { type: String, maxlength: 80, default: 'UTC' },
@@ -38,6 +43,7 @@ const chatMessageSchema = new Schema(
   },
 );
 
+chatMessageSchema.index({ orgId: 1, sessionId: 1, createdAt: 1 });
 chatMessageSchema.index({ sessionId: 1, createdAt: 1 });
 chatMessageSchema.index({ incidentId: 1, createdAt: 1 });
 chatMessageSchema.index({ createdAt: 1 }, { expireAfterSeconds: NINETY_DAYS_SECONDS });

@@ -116,6 +116,7 @@ async function authenticateApiKey(
 
   return {
     id: record._id.toString(),
+    orgId: record.orgId ?? 'org-default',
     name: record.name,
     prefix: record.prefix,
     scopes: [...record.scopes] as ApiKeyScope[],
@@ -124,7 +125,10 @@ async function authenticateApiKey(
 
 export function createIngestAuthMiddleware(
   options: {
-    env: Pick<AppEnv, 'WEBHOOK_HMAC_SECRET' | 'WEBHOOK_MAX_SKEW_SECONDS' | 'SESSION_HMAC_SECRET'>;
+    env: Pick<
+      AppEnv,
+      'WEBHOOK_HMAC_SECRET' | 'WEBHOOK_MAX_SKEW_SECONDS' | 'SESSION_HMAC_SECRET' | 'DEFAULT_ORG_ID'
+    >;
     requiredScope: ApiKeyScope;
     allowWebhookHmac: boolean;
     logger?: Logger;

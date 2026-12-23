@@ -4,11 +4,12 @@ import { docId, toIso, toIsoRequired } from '../../lib/serialize.js';
 
 const incidentSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     title: { type: String, required: true, maxlength: 240 },
     severity: { type: String, enum: ['info', 'low', 'medium', 'high', 'critical'], required: true },
     status: {
       type: String,
-      enum: ['open', 'investigating', 'awaiting_approval', 'mitigated', 'resolved'],
+      enum: ['open', 'investigating', 'awaiting_approval', 'mitigating', 'mitigated', 'resolved', 'inconclusive'],
       required: true,
       default: 'open',
     },
@@ -29,6 +30,8 @@ const incidentSchema = new Schema(
   },
 );
 
+incidentSchema.index({ orgId: 1, status: 1, severity: 1, startedAt: -1 });
+incidentSchema.index({ orgId: 1, services: 1, startedAt: -1 });
 incidentSchema.index({ status: 1, severity: 1, startedAt: -1 });
 incidentSchema.index({ services: 1, startedAt: -1 });
 

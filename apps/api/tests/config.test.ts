@@ -11,6 +11,8 @@ const BASE_PROD_ENV = {
   WEBHOOK_HMAC_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48),
   SESSION_HMAC_SECRET: 'd'.repeat(48),
+  EXECUTOR_SERVICE_TOKEN: 'e'.repeat(48),
+  TOTP_ENCRYPTION_KEY: 'f'.repeat(48),
   MONGO_URI: 'mongodb://mongo:27017/opspilot',
   REDIS_URL: 'redis://redis:6379',
   ADMIN_EMAILS: 'Admin@Example.COM',
