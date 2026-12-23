@@ -1,0 +1,15 @@
+{
+  "name": "@opspilot/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpsPilot React control-room web dashboard (Wave 1 Agent A scope)",
+  "scripts": {
+    "typecheck": "echo \"@opspilot/web Wave 0 skeleton — Agent A builds app in Wave 1\"",
+    "build": "echo \"@opspilot/web Wave 0 skeleton — Agent A builds app in Wave 1\"",
+    "test": "echo \"@opspilot/web Wave 0 skeleton — Agent A adds tests in Wave 1\""
+  },
+  "dependencies": {
+    "@opspilot/shared": "workspace:*"
+  }
+}

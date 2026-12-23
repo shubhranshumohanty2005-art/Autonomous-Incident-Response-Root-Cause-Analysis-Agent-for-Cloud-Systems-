@@ -1,0 +1,400 @@
+openapi: 3.1.0
+info:
+  title: OpsPilot API
+  version: 0.1.0
+  description: >
+    REST contract for OpsPilot — Autonomous Incident Response & Root-Cause Analysis Agent
+    for Cloud Systems. All routes enforce Zod validation, one consistent error envelope,
+    CSRF protection on state-changing cookie routes, and server-side RBAC.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Integrated local API server
+  - url: http://localhost:4010/api/v1
+    description: Wave 0 contract mock server
+tags:
+  - name: Auth
+  - name: Ingest
+  - name: Services
+  - name: Incidents
+  - name: Actions
+  - name: Chat
+  - name: Postmortems
+  - name: Knowledge
+  - name: Eval
+  - name: Admin
+security:
+  - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: opspilot_session
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-OpsPilot-Signature
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+            requestId: { type: string }
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+  responses:
+    ErrorResponse:
+      description: Standard error envelope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+paths:
+  /auth/session:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verify Firebase Google ID token and trigger email OTP challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string }
+      responses:
+        '200':
+          description: OTP required or authenticated via trusted device
+        '401': { $ref: '#/components/responses/ErrorResponse' }
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verify 6-digit email OTP and issue httpOnly SameSite=Strict session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code]
+              properties:
+                challengeId: { type: string }
+                code: { type: string, pattern: '^\d{6}$' }
+                trustDevice: { type: boolean, default: false }
+      responses:
+        '200': { description: Authenticated }
+        '401': { $ref: '#/components/responses/ErrorResponse' }
+        '429': { $ref: '#/components/responses/ErrorResponse' }
+  /auth/otp/resend:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Resend 6-digit email OTP (60s cooldown, 5/hour max)
+      responses:
+        '200': { description: OTP resent }
+        '429': { $ref: '#/components/responses/ErrorResponse' }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user, role, and CSRF token
+      responses:
+        '200': { description: Current session info }
+        '401': { $ref: '#/components/responses/ErrorResponse' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke server session (and optionally trusted device cookie)
+      responses:
+        '200': { description: Logged out }
+  /ingest/alerts:
+    post:
+      tags: [Ingest]
+      security: [{ webhookSignature: [] }, { apiKey: [] }]
+      summary: Idempotent alert ingestion webhook (Alertmanager / anomaly detectors)
+      responses:
+        '202': { description: Accepted and queued for correlation }
+        '401': { $ref: '#/components/responses/ErrorResponse' }
+  /ingest/deploys:
+    post:
+      tags: [Ingest]
+      security: [{ webhookSignature: [] }, { apiKey: [] }]
+      summary: Idempotent deployment webhook ingestion
+      responses:
+        '202': { description: Accepted }
+  /ingest/events:
+    post:
+      tags: [Ingest]
+      security: [{ apiKey: [] }]
+      summary: Generic event ingestion via hashed API key
+      responses:
+        '202': { description: Accepted }
+  /overview:
+    get:
+      tags: [Services]
+      summary: Dashboard overview metrics (health, open incidents, MTTD, noise reduction)
+      responses:
+        '200': { description: Overview payload }
+  /services:
+    get:
+      tags: [Services]
+      summary: List monitored services and health status
+      responses:
+        '200': { description: Paginated services }
+  /topology:
+    get:
+      tags: [Services]
+      summary: Service dependency graph with optional active incident blast radius
+      responses:
+        '200': { description: Topology graph nodes and edges }
+  /incidents:
+    get:
+      tags: [Incidents]
+      summary: List incidents with filtering and pagination
+      responses:
+        '200': { description: Paginated incidents }
+  /incidents/{id}:
+    get:
+      tags: [Incidents]
+      summary: Fetch incident detail, evidence, ranked hypotheses, agent steps, and actions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Incident detail bundle }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /incidents/{id}/timeline:
+    get:
+      tags: [Incidents]
+      summary: Chronological incident timeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Timeline entries }
+  /incidents/{id}/evidence:
+    get:
+      tags: [Incidents]
+      summary: Evidence items attached to an incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Evidence list }
+  /incidents/{id}/hypotheses:
+    get:
+      tags: [Incidents]
+      summary: Ranked root-cause hypotheses with weighted score breakdown
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Hypotheses list }
+  /incidents/{id}/reinvestigate:
+    post:
+      tags: [Incidents]
+      summary: Re-queue multi-agent LangGraph investigation (operator/admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202': { description: Investigation queued }
+  /incidents/{id}/resolve:
+    post:
+      tags: [Incidents]
+      summary: Mark incident resolved with summary (operator/admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Incident resolved }
+  /actions:
+    get:
+      tags: [Actions]
+      summary: List remediation actions and approval queue
+      responses:
+        '200': { description: Paginated actions }
+  /actions/dry-run:
+    post:
+      tags: [Actions]
+      summary: Simulate an allow-listed remediation action without executing
+      responses:
+        '200': { description: Dry-run result and rollback plan }
+  /actions/{id}/approve:
+    post:
+      tags: [Actions]
+      summary: Approve pending action (operator for low/medium, admin for high; 15m expiry)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Action approved and queued for execution }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /actions/{id}/reject:
+    post:
+      tags: [Actions]
+      summary: Reject pending remediation action with reason
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Action rejected }
+  /actions/kill-switch:
+    post:
+      tags: [Actions]
+      summary: Toggle global remediation kill switch (admin only)
+      responses:
+        '200': { description: Updated kill switch state }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+  /chat:
+    post:
+      tags: [Chat]
+      summary: Send read-only incident/telemetry question (streams tokens via Socket.IO chat.token)
+      responses:
+        '200': { description: Stream initiated }
+  /postmortems:
+    get:
+      tags: [Postmortems]
+      summary: List blameless postmortems
+      responses:
+        '200': { description: Paginated postmortems }
+  /postmortems/{id}:
+    get:
+      tags: [Postmortems]
+      summary: Get postmortem document
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Postmortem }
+    patch:
+      tags: [Postmortems]
+      summary: Edit postmortem fields (operator/admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Updated postmortem }
+  /postmortems/{id}/export:
+    get:
+      tags: [Postmortems]
+      summary: Export postmortem as Markdown
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Markdown file
+          content:
+            text/markdown:
+              schema: { type: string }
+  /knowledge:
+    get:
+      tags: [Knowledge]
+      summary: List indexed runbooks and postmortems
+      responses:
+        '200': { description: Paginated knowledge documents }
+  /knowledge/search:
+    post:
+      tags: [Knowledge]
+      summary: Hybrid RAG search returning real chunk-ID citations
+      responses:
+        '200': { description: Ranked citations or explicit noRelevantMatch=true }
+  /eval/runs:
+    get:
+      tags: [Eval]
+      summary: List evaluation benchmark runs and measured metrics
+      responses:
+        '200': { description: Paginated evaluation runs }
+    post:
+      tags: [Eval]
+      summary: Trigger a new evaluation run (admin/operator)
+      responses:
+        '202': { description: Eval run queued }
+  /users:
+    get:
+      tags: [Admin]
+      summary: List users (admin only)
+      responses:
+        '200': { description: Paginated users }
+  /users/{id}/role:
+    patch:
+      tags: [Admin]
+      summary: Update user role (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Role updated }
+  /api-keys:
+    get:
+      tags: [Admin]
+      summary: List hashed API keys metadata (admin only)
+      responses:
+        '200': { description: Paginated API keys }
+    post:
+      tags: [Admin]
+      summary: Create new API key (returns plaintext strictly once; admin only)
+      responses:
+        '201': { description: API key created }
+  /api-keys/{id}:
+    delete:
+      tags: [Admin]
+      summary: Revoke API key (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: API key revoked }
+  /audit:
+    get:
+      tags: [Admin]
+      summary: Read append-only audit log (admin only)
+      responses:
+        '200': { description: Paginated audit entries }

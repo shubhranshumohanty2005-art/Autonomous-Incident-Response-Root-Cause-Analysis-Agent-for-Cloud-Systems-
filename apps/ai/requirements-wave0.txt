@@ -1,0 +1,12 @@
+# Wave 0 pinned dependencies for apps/ai (schema parity, API skeleton, lint, typecheck, tests).
+# Heavy ML/LLM deps (torch CPU, sentence-transformers, langgraph, prophet, drain3, mlflow, qdrant-client)
+# are added and locked by Agent C in Wave 1/2.
+pydantic==2.14.4
+fastapi==0.168.4
+uvicorn==0.58.0
+httpx==0.29.0
+pyyaml==6.0.5
+jsonschema==4.26.0
+pytest==9.2.0
+ruff==0.17.8
+mypy==2.5.0

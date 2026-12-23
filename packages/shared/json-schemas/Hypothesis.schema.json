@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "incidentId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "culprit": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "rank": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "scoreBreakdown": {
+      "type": "object",
+      "properties": {
+        "anomalyStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "onsetOrder": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "graphPosition": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "deployProximity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "logNovelty": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "similarIncident": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "anomalyStrength",
+        "onsetOrder",
+        "graphPosition",
+        "deployProximity",
+        "logNovelty",
+        "similarIncident"
+      ],
+      "additionalProperties": false
+    },
+    "evidenceIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "counterEvidenceIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "criticStatus": {
+      "default": "pending",
+      "type": "string",
+      "enum": [
+        "pending",
+        "supported",
+        "weak",
+        "rejected"
+      ]
+    },
+    "criticNote": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  },
+  "required": [
+    "id",
+    "incidentId",
+    "culprit",
+    "summary",
+    "score",
+    "rank",
+    "scoreBreakdown",
+    "evidenceIds",
+    "counterEvidenceIds",
+    "criticStatus",
+    "createdAt"
+  ],
+  "additionalProperties": false
+}

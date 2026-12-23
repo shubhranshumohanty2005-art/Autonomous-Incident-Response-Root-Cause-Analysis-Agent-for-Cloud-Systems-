@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Builds & outputs
+dist/
+build/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Secrets & local env (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+firebase-service-account*.json
+service-account*.json
+
+# Data & ML artifacts (large files excluded)
+data/raw/
+mlruns/
+mlartifacts/
+*.pt
+*.pth
+*.onnx
+*.bin
+*.safetensors
+*.sqlite
+*.db
+qdrant_storage/
+mongo_data/
+redis_data/
+
+# IDE & OS
+.qodo/
+.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+pnpm-debug.log*

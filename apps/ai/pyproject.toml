@@ -1,0 +1,22 @@
+[project]
+name = "opspilot-ai"
+version = "0.1.0"
+description = "OpsPilot AI Service — ML, RAG, LangGraph Multi-Agent Investigator, LLM Provider Layer"
+requires-python = ">=3.11,<3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

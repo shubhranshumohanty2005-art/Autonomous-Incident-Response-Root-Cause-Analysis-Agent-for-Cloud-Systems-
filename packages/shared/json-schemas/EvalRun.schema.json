@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "groq",
+            "nvidia",
+            "routed",
+            "recorded"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "multi_agent",
+            "single_agent"
+          ]
+        },
+        "ragEnabled": {
+          "type": "boolean"
+        },
+        "scenarioCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "provider",
+        "mode",
+        "ragEnabled",
+        "scenarioCount"
+      ],
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "top1Accuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "top3Accuracy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "medianDiagnosisMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "alertNoiseReduction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "citationValidity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "avgLatencyMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "top1Accuracy",
+        "top3Accuracy",
+        "medianDiagnosisMs",
+        "alertNoiseReduction",
+        "citationValidity",
+        "totalTokens",
+        "avgLatencyMs"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "completed",
+        "failed"
+      ]
+    },
+    "results": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scenarioId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedCulprit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "predictedTop1": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "predictedTop3": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "top1Correct": {
+            "type": "boolean"
+          },
+          "top3Correct": {
+            "type": "boolean"
+          },
+          "diagnosisMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "citationValidity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "noiseReduction": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "latencyMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "missed",
+              "inconclusive_correct",
+              "inconclusive_missed",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "scenarioId",
+          "title",
+          "expectedCulprit",
+          "predictedTop1",
+          "predictedTop3",
+          "top1Correct",
+          "top3Correct",
+          "diagnosisMs",
+          "citationValidity",
+          "noiseReduction",
+          "tokens",
+          "latencyMs",
+          "verdict"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "finishedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "label",
+    "config",
+    "metrics",
+    "status",
+    "results",
+    "startedAt"
+  ],
+  "additionalProperties": false
+}
