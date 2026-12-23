@@ -41,7 +41,7 @@ class SpikingTemplate:
     rate_ratio: float
 
 
-class _JsonFilePersistence(PersistenceHandler):
+class _JsonFilePersistence(PersistenceHandler):  # type: ignore[misc]
     """Lightweight safe JSON-encoded persistence wrapper for Drain3 byte state.
 
     Avoids raw pickle writes while preserving Drain3's exact state blob via base64/latin1-safe

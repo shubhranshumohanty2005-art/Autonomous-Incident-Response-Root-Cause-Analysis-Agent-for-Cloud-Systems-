@@ -32,7 +32,8 @@ def _build_rolling_features(values: np.ndarray, window: int) -> np.ndarray:
             z_local.to_numpy(),
         ]
     )
-    return np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
+    cleaned: np.ndarray = np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
+    return cleaned
 
 
 class IsolationForestDetector:

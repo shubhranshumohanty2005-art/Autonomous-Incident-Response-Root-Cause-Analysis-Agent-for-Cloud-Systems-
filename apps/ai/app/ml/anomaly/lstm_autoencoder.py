@@ -6,7 +6,7 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -49,7 +49,7 @@ def _build_tiny_lstm_autoencoder(
             latent = torch.tanh(self.to_latent(enc_out[:, -1, :]))
             dec_in = self.from_latent(latent).unsqueeze(1).repeat(1, seq_len, 1)
             dec_out, _ = self.decoder(dec_in)
-            return self.output_layer(dec_out)
+            return cast(torch.Tensor, self.output_layer(dec_out))
 
     return _TinyLSTMAutoencoder()
 

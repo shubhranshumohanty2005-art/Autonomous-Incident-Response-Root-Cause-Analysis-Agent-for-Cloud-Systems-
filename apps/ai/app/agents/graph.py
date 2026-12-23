@@ -957,7 +957,7 @@ class IncidentInvestigator:
         return partial
 
     def _build_graph(self) -> Any:
-        builder: StateGraph = StateGraph(GraphState)
+        builder: Any = StateGraph(GraphState)
         builder.add_node("planner", self._node_planner)
         builder.add_node("parallel_investigate", self._node_parallel_investigate)
         builder.add_node("knowledge", self._node_knowledge)
