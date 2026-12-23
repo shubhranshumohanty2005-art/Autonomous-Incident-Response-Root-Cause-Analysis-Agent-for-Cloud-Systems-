@@ -1,0 +1,32 @@
+global:
+  resolve_timeout: 2m
+
+route:
+  receiver: opspilot-webhook
+  group_by: ['alertname', 'service', 'severity']
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 5m
+
+receivers:
+  # Default local dev webhook target for OpsPilot API (Agent B).
+  # NOTE: Alertmanager does not natively compute HMAC-SHA256 headers.
+  # When WEBHOOK_HMAC_SECRET enforcement is active on apps/api, either:
+  #   1. Run `node infra/alertmanager/hmac-relay.mjs` (listens on :9094, signs
+  #      X-OpsPilot-Signature + X-OpsPilot-Timestamp, forwards to API :4000), or
+  #   2. Authenticate Alertmanager with a hashed API key header when configured.
+  # Default points directly at the local API webhook target for zero extra containers.
+  - name: opspilot-webhook
+    webhook_configs:
+      - url: 'http://host.docker.internal:4000/api/v1/ingest/alerts'
+        send_resolved: true
+        max_alerts: 25
+        http_config:
+          follow_redirects: true
+
+inhibit_rules:
+  - source_matchers:
+      - alertname = ServiceDown
+    target_matchers:
+      - severity = high
+    equal: ['service']

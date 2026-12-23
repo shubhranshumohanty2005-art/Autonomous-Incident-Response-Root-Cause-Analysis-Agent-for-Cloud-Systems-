@@ -1,0 +1,122 @@
+services:
+  payment:
+    build:
+      context: ../../demo/services
+      dockerfile: payment/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8103"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-}
+    ports:
+      - "127.0.0.1:8103:8103"
+    networks: [opspilot_internal]
+    mem_limit: 128m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8103/health/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  catalog:
+    build:
+      context: ../../demo/services
+      dockerfile: catalog/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8101"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-}
+    ports:
+      - "127.0.0.1:8101:8101"
+    networks: [opspilot_internal]
+    mem_limit: 128m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8101/health/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  checkout:
+    build:
+      context: ../../demo/services
+      dockerfile: checkout/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    depends_on:
+      payment:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "8102"
+      PAYMENT_URL: http://payment:8103
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-}
+    ports:
+      - "127.0.0.1:8102:8102"
+    networks: [opspilot_internal]
+    mem_limit: 128m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8102/health/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  gateway:
+    build:
+      context: ../../demo/services
+      dockerfile: gateway/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    depends_on:
+      catalog:
+        condition: service_healthy
+      checkout:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "8100"
+      CATALOG_URL: http://catalog:8101
+      CHECKOUT_URL: http://checkout:8102
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      DEMO_CONTROL_TOKEN: ${DEMO_CONTROL_TOKEN:-}
+    ports:
+      - "127.0.0.1:8100:8100"
+    networks: [opspilot_internal]
+    mem_limit: 128m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8100/health/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  loadgen:
+    build:
+      context: ../../demo/loadgen
+      dockerfile: Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      GATEWAY_URL: http://gateway:8100
+      REQUESTS_PER_SECOND: ${LOADGEN_RPS:-4}
+      CHECKOUT_RATIO: ${LOADGEN_CHECKOUT_RATIO:-0.45}
+      REQUEST_TIMEOUT_MS: "5000"
+      STATS_INTERVAL_MS: "15000"
+    networks: [opspilot_internal]
+    mem_limit: 64m
+    cpus: 0.5

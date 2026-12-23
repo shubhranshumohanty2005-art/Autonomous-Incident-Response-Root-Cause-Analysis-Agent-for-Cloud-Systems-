@@ -1,0 +1,87 @@
+groups:
+  - name: opspilot_demo_alerts
+    interval: 10s
+    rules:
+      - alert: ServiceDown
+        expr: up{job="demo-services"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: availability
+          signal: metric
+        annotations:
+          summary: 'Service {{ $labels.service }} is down'
+          description: 'Prometheus cannot scrape {{ $labels.service }} ({{ $labels.instance }}) for more than 30s.'
+
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum by (service) (rate(http_requests_total{job="demo-services",status=~"5.."}[1m]))
+            /
+            clamp_min(sum by (service) (rate(http_requests_total{job="demo-services"}[1m])), 0.01)
+          ) > 0.05
+        for: 20s
+        labels:
+          severity: critical
+          category: error_rate
+          signal: metric
+        annotations:
+          summary: 'High 5xx error rate on {{ $labels.service }}'
+          description: '{{ $labels.service }} 5xx error rate is {{ $value | humanizePercentage }} (threshold 5%).'
+
+      - alert: UpstreamTimeoutSpike
+        expr: sum by (service, upstream) (rate(demo_upstream_timeouts_total{job="demo-services"}[1m])) > 0.25
+        for: 20s
+        labels:
+          severity: critical
+          category: timeout
+          signal: metric
+        annotations:
+          summary: 'Upstream timeouts from {{ $labels.service }} to {{ $labels.upstream }}'
+          description: '{{ $labels.service }} is experiencing {{ $value | printf "%.2f" }} timeouts/sec calling {{ $labels.upstream }}.'
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (service, le) (rate(http_request_duration_seconds_bucket{job="demo-services"}[1m]))
+          ) > 0.5
+        for: 20s
+        labels:
+          severity: high
+          category: latency
+          signal: metric
+        annotations:
+          summary: 'High p95 latency on {{ $labels.service }}'
+          description: '{{ $labels.service }} p95 request latency is {{ $value | printf "%.3f" }}s (threshold 0.500s).'
+
+      - alert: HighCPU
+        expr: rate(process_cpu_seconds_total{job="demo-services"}[1m]) > 0.35
+        for: 20s
+        labels:
+          severity: high
+          category: saturation_cpu
+          signal: metric
+        annotations:
+          summary: 'High CPU usage on {{ $labels.service }}'
+          description: '{{ $labels.service }} is consuming {{ $value | printf "%.2f" }} CPU cores (threshold 0.35).'
+
+      - alert: MemoryLeak
+        expr: |
+          (
+            demo_container_memory_bytes{job="demo-services"} > 75 * 1024 * 1024
+          )
+          or
+          (
+            (demo_container_memory_bytes{job="demo-services"} > 55 * 1024 * 1024)
+            and
+            (deriv(demo_container_memory_bytes{job="demo-services"}[2m]) > 150000)
+          )
+        for: 20s
+        labels:
+          severity: high
+          category: saturation_memory
+          signal: metric
+        annotations:
+          summary: 'Sustained memory growth on {{ $labels.service }}'
+          description: '{{ $labels.service }} container memory is {{ $value | humanize1024 }}B (threshold 75 MiB or growing >150 KiB/s above 55 MiB).'
