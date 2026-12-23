@@ -66,6 +66,52 @@ export function EvaluationPage() {
   const runs = runsQuery.data?.items ?? [];
   const completedRuns = runs.filter((r) => r.status === 'completed');
 
+  const avgMetric = (subset: EvalRun[], getter: (r: EvalRun) => number): number => {
+    if (subset.length === 0) return 0;
+    return Math.round((subset.reduce((sum, r) => sum + getter(r), 0) / subset.length) * 100);
+  };
+
+  // Real ablation breakdowns derived strictly from completed runs (never fabricated!)
+  const providerAblation = (['ollama', 'groq', 'nvidia', 'routed', 'recorded'] as const)
+    .map((provider) => {
+      const subset = completedRuns.filter((r) => r.config.provider === provider);
+      if (subset.length === 0) return null;
+      return {
+        label: provider.toUpperCase(),
+        Top1: avgMetric(subset, (r) => r.metrics.top1Accuracy),
+        Top3: avgMetric(subset, (r) => r.metrics.top3Accuracy),
+        CitationValid: avgMetric(subset, (r) => r.metrics.citationValidity),
+        runs: subset.length,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const modeAndRagAblation = [
+    {
+      label: 'Multi-Agent',
+      subset: completedRuns.filter((r) => r.config.mode === 'multi_agent'),
+    },
+    {
+      label: 'Single-Agent',
+      subset: completedRuns.filter((r) => r.config.mode === 'single_agent'),
+    },
+    {
+      label: 'RAG ON',
+      subset: completedRuns.filter((r) => r.config.ragEnabled),
+    },
+    {
+      label: 'RAG OFF',
+      subset: completedRuns.filter((r) => !r.config.ragEnabled),
+    },
+  ]
+    .filter((g) => g.subset.length > 0)
+    .map((g) => ({
+      label: g.label,
+      Top1: avgMetric(g.subset, (r) => r.metrics.top1Accuracy),
+      Top3: avgMetric(g.subset, (r) => r.metrics.top3Accuracy),
+      CitationValid: avgMetric(g.subset, (r) => r.metrics.citationValidity),
+    }));
+
   const chartData = completedRuns.map((r) => ({
     name: r.label.slice(0, 18),
     Top1: Math.round(r.metrics.top1Accuracy * 100),
@@ -211,26 +257,108 @@ export function EvaluationPage() {
               description="Comparison charts will populate once at least one evaluation replay completes against the chaos scenario suite. Queued mock fixtures intentionally report zero fabricated scores."
             />
           ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} />
-                  <YAxis domain={[0, 100]} tick={{ fill: axisColor, fontSize: 11 }} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: theme === 'dark' ? '#151d2e' : '#ffffff',
-                      borderColor: theme === 'dark' ? '#334361' : '#d5dce6',
-                      borderRadius: 8,
-                      fontSize: 12,
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="Top1" fill={theme === 'dark' ? '#38bdf8' : '#0284c7'} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Top3" fill={theme === 'dark' ? '#34d399' : '#059669'} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="CitationValid" fill={theme === 'dark' ? '#fbbf24' : '#d97706'} radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="space-y-6">
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fill: axisColor, fontSize: 11 }} />
+                    <YAxis domain={[0, 100]} tick={{ fill: axisColor, fontSize: 11 }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: theme === 'dark' ? '#151d2e' : '#ffffff',
+                        borderColor: theme === 'dark' ? '#334361' : '#d5dce6',
+                        borderRadius: 8,
+                        fontSize: 12,
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar
+                      dataKey="Top1"
+                      fill={theme === 'dark' ? '#38bdf8' : '#0284c7'}
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Top3"
+                      fill={theme === 'dark' ? '#34d399' : '#059669'}
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="CitationValid"
+                      fill={theme === 'dark' ? '#fbbf24' : '#d97706'}
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {(providerAblation.length > 0 || modeAndRagAblation.length > 0) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-4 border-t border-border">
+                  {providerAblation.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-fg">
+                        Provider Ablation (Ollama vs Groq vs NVIDIA)
+                      </p>
+                      <div className="h-52 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={providerAblation}
+                            margin={{ top: 6, right: 12, left: -14, bottom: 0 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                            <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 10 }} />
+                            <YAxis domain={[0, 100]} tick={{ fill: axisColor, fontSize: 10 }} />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: theme === 'dark' ? '#151d2e' : '#ffffff',
+                                borderColor: theme === 'dark' ? '#334361' : '#d5dce6',
+                                borderRadius: 8,
+                                fontSize: 12,
+                              }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: 10 }} />
+                            <Bar dataKey="Top1" fill={theme === 'dark' ? '#38bdf8' : '#0284c7'} radius={[3, 3, 0, 0]} />
+                            <Bar dataKey="Top3" fill={theme === 'dark' ? '#34d399' : '#059669'} radius={[3, 3, 0, 0]} />
+                            <Bar dataKey="CitationValid" fill={theme === 'dark' ? '#fbbf24' : '#d97706'} radius={[3, 3, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+
+                  {modeAndRagAblation.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-fg">
+                        Architecture &amp; RAG Ablation (Single vs Multi, RAG On/Off)
+                      </p>
+                      <div className="h-52 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={modeAndRagAblation}
+                            margin={{ top: 6, right: 12, left: -14, bottom: 0 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                            <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 10 }} />
+                            <YAxis domain={[0, 100]} tick={{ fill: axisColor, fontSize: 10 }} />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: theme === 'dark' ? '#151d2e' : '#ffffff',
+                                borderColor: theme === 'dark' ? '#334361' : '#d5dce6',
+                                borderRadius: 8,
+                                fontSize: 12,
+                              }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: 10 }} />
+                            <Bar dataKey="Top1" fill={theme === 'dark' ? '#38bdf8' : '#0284c7'} radius={[3, 3, 0, 0]} />
+                            <Bar dataKey="Top3" fill={theme === 'dark' ? '#34d399' : '#059669'} radius={[3, 3, 0, 0]} />
+                            <Bar dataKey="CitationValid" fill={theme === 'dark' ? '#fbbf24' : '#d97706'} radius={[3, 3, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </CardContent>

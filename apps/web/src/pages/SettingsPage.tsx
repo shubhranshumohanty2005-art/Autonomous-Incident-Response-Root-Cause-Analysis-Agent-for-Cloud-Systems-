@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
   Copy,
+  Download,
   KeyRound,
   Laptop,
   Lock,
   Plus,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
   ShieldOff,
+  Smartphone,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -15,15 +21,20 @@ import type { ApiKey, Role } from '@opspilot/shared';
 import {
   useApiKeysQuery,
   useAuditLogsQuery,
+  useConfirmTotpMutation,
   useCreateApiKeyMutation,
   useKillSwitchQuery,
   useRevokeApiKeyMutation,
   useRevokeTrustedDeviceMutation,
+  useSetupTotpMutation,
   useToggleKillSwitchMutation,
   useTrustedDevicesQuery,
   useUpdateUserRoleMutation,
   useUsersQuery,
+  useVerifyAuditChainMutation,
 } from '@/api/queries';
+import type { AuditChainVerifyResponse, TotpSetupResponse } from '@/api/types';
+import { downloadTextFile } from '@/lib/exportMarkdown';
 import { formatTimestamp } from '@/lib/format';
 import { hasRequiredRole } from '@/lib/severity';
 import { useAuthStore } from '@/stores/authStore';
@@ -44,20 +55,29 @@ import {
   Textarea,
 } from '@/components/ui';
 
-type SettingsTab = 'devices' | 'users' | 'apikeys' | 'safety' | 'audit';
+type SettingsTab = 'totp' | 'devices' | 'users' | 'apikeys' | 'safety' | 'audit';
 
 export function SettingsPage() {
   const user = useAuthStore((s) => s.user);
+  const organization = useAuthStore((s) => s.organization);
   const isAdmin = hasRequiredRole(user?.role, 'admin');
   const timezone = useUiStore((s) => s.timezone);
   const addToast = useUiStore((s) => s.addToast);
 
-  const [tab, setTab] = useState<SettingsTab>('devices');
+  const [tab, setTab] = useState<SettingsTab>('totp');
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [newKeyName, setNewKeyName] = useState('');
   const [newKeyScope, setNewKeyScope] = useState<ApiKey['scopes'][number]>('ingest:alerts');
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [killReason, setKillReason] = useState('');
+
+  // One-time TOTP setup state (cleared strictly once dismissed!)
+  const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
+  const [totpConfirmCode, setTotpConfirmCode] = useState('');
+  const [recoveryCodesOnce, setRecoveryCodesOnce] = useState<string[] | null>(null);
+
+  // Audit hash-chain verification result
+  const [chainResult, setChainResult] = useState<AuditChainVerifyResponse | null>(null);
 
   const devicesQuery = useTrustedDevicesQuery();
   const revokeDevice = useRevokeTrustedDeviceMutation();
@@ -69,8 +89,12 @@ export function SettingsPage() {
   const killSwitchQuery = useKillSwitchQuery();
   const toggleKillSwitch = useToggleKillSwitchMutation();
   const auditQuery = useAuditLogsQuery(isAdmin);
+  const setupTotp = useSetupTotpMutation();
+  const confirmTotp = useConfirmTotpMutation();
+  const verifyChain = useVerifyAuditChainMutation();
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Laptop; adminOnly?: boolean }> = [
+    { id: 'totp', label: 'Authenticator (TOTP)', icon: Smartphone },
     { id: 'devices', label: 'Trusted Devices', icon: Laptop },
     { id: 'users', label: 'Users & Roles', icon: Users, adminOnly: true },
     { id: 'apikeys', label: 'API Keys', icon: KeyRound, adminOnly: true },
@@ -92,7 +116,40 @@ export function SettingsPage() {
     );
   };
 
+  const handleStartTotp = () => {
+    setupTotp.mutate(undefined, {
+      onSuccess: (res) => {
+        setTotpSetup(res);
+        setTotpConfirmCode('');
+        setRecoveryCodesOnce(null);
+      },
+    });
+  };
+
+  const handleConfirmTotp = () => {
+    const cleaned = totpConfirmCode.trim();
+    if (!/^\d{6}$/.test(cleaned)) return;
+    confirmTotp.mutate(cleaned, {
+      onSuccess: (res) => {
+        const codes = res.recoveryCodes ?? totpSetup?.recoveryCodes ?? [];
+        setRecoveryCodesOnce(codes.length > 0 ? codes : null);
+        setTotpSetup(null);
+        setTotpConfirmCode('');
+      },
+    });
+  };
+
+  const copyText = (text: string, label: string) => {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(text);
+      addToast({ title: `${label} copied`, tone: 'info' });
+    }
+  };
+
   const ksEnabled = killSwitchQuery.data?.enabled ?? false;
+  const activeOrgId = organization?.id ?? user?.orgId ?? 'org-default';
+  const allowCloudLlm = Boolean(organization?.allowCloudLlm);
+  const isAdminOnlyTab = tab !== 'devices' && tab !== 'totp';
 
   return (
     <div className="space-y-6">
@@ -101,10 +158,17 @@ export function SettingsPage() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl font-bold tracking-tight text-fg">Settings &amp; Administration</h1>
             <MockBanner />
+            <Badge tone="neutral" className="font-mono">
+              <Building2 className="h-3 w-3 text-accent" aria-hidden="true" />
+              {activeOrgId}
+            </Badge>
+            <Badge tone={allowCloudLlm ? 'warn' : 'accent'}>
+              {allowCloudLlm ? 'Cloud LLM Opt-In' : 'Local Ollama Default'}
+            </Badge>
           </div>
           <p className="text-xs text-fg-muted mt-1">
-            Manage trusted 2FA devices, RBAC roles, ingestion API keys, and global remediation
-            safety controls.
+            Manage RFC 6238 TOTP MFA, recovery codes, trusted 2FA devices, enterprise RBAC roles,
+            ingestion API keys, tamper-evident audit verification, and remediation kill switch.
           </p>
         </div>
       </div>
@@ -139,6 +203,203 @@ export function SettingsPage() {
           );
         })}
       </div>
+
+      {/* TOTP Authenticator Setup & One-Time Recovery Codes */}
+      {tab === 'totp' && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-accent" aria-hidden="true" />
+                  TOTP Authenticator App (RFC 6238)
+                </CardTitle>
+                <CardDescription>
+                  Required for approving medium/high-risk remediation actions bound to SHA-256
+                  action hashes. Secret is AES-256-GCM encrypted on the server and shown once.
+                </CardDescription>
+              </div>
+              <Badge tone={user?.totpEnabled ? 'ok' : 'warn'}>
+                {user?.totpEnabled ? 'TOTP Enabled' : 'Not Configured'}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!totpSetup && !recoveryCodesOnce && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-fg-secondary max-w-xl leading-relaxed">
+                    Pair Google Authenticator, 1Password, or Authy to generate fresh 6-digit codes.
+                    Each code is single-use with replay protection.
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={setupTotp.isPending}
+                    onClick={handleStartTotp}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    {user?.totpEnabled ? 'Reconfigure Authenticator' : 'Enable TOTP Authenticator'}
+                  </Button>
+                </div>
+              )}
+
+              {totpSetup && (
+                <div className="space-y-4 rounded-xl border border-warn-border bg-warn-bg/30 p-4">
+                  <div className="flex items-start gap-2 text-xs text-warn">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      <strong>Shown once:</strong> Add this URI or manual key to your authenticator
+                      app before confirming. It will never be displayed again after closing.
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                        otpauth:// Provisioning URI
+                      </span>
+                      <div className="mt-1 flex items-center gap-2 rounded-lg border border-border bg-surface-sunken p-2.5">
+                        <code
+                          data-testid="totp-otpauth-uri"
+                          className="font-mono text-[11px] text-fg flex-1 break-all"
+                        >
+                          {totpSetup.otpauthUri}
+                        </code>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => copyText(totpSetup.otpauthUri, 'otpauth URI')}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Copy URI
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                        Manual Base32 Key
+                      </span>
+                      <div className="mt-1 flex items-center gap-2 rounded-lg border border-border bg-surface-sunken p-2.5">
+                        <code
+                          data-testid="totp-manual-key"
+                          className="font-mono text-xs font-bold tracking-wider text-accent flex-1 break-all"
+                        >
+                          {totpSetup.manualEntryKey}
+                        </code>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => copyText(totpSetup.manualEntryKey, 'Manual key')}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Copy Key
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-border flex flex-wrap items-end gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-fg">
+                        Confirm 6-digit code from app
+                      </span>
+                      <Input
+                        aria-label="Confirm TOTP 6-digit code"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={totpConfirmCode}
+                        onChange={(e) =>
+                          setTotpConfirmCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        className="w-40 font-mono text-center tracking-[0.25em]"
+                      />
+                    </label>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      loading={confirmTotp.isPending}
+                      disabled={!/^\d{6}$/.test(totpConfirmCode)}
+                      onClick={handleConfirmTotp}
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      Confirm &amp; Enable
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="md"
+                      onClick={() => {
+                        setTotpSetup(null);
+                        setTotpConfirmCode('');
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {recoveryCodesOnce && (
+                <div className="space-y-4 rounded-xl border border-danger-border bg-danger-bg/30 p-4">
+                  <div className="flex items-start gap-2 text-xs text-danger">
+                    <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      <strong>Save these 10 single-use recovery codes now!</strong> They will only
+                      be displayed once and are hashed on the server.
+                    </span>
+                  </div>
+
+                  <div
+                    data-testid="totp-recovery-codes"
+                    className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+                  >
+                    {recoveryCodesOnce.map((code) => (
+                      <code
+                        key={code}
+                        className="rounded-md border border-border bg-surface-sunken px-2.5 py-2 text-center font-mono text-xs font-semibold text-fg"
+                      >
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => copyText(recoveryCodesOnce.join('\n'), 'Recovery codes')}
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Copy All Codes
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        downloadTextFile(
+                          `opspilot-recovery-codes-${activeOrgId}.txt`,
+                          `OpsPilot Single-Use Recovery Codes (${activeOrgId})\nGenerated: ${new Date().toISOString()}\n\n${recoveryCodesOnce.join('\n')}\n`,
+                          'text/plain',
+                        )
+                      }
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Download .txt
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setRecoveryCodesOnce(null)}
+                    >
+                      I Have Saved My Recovery Codes
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Trusted Devices */}
       {tab === 'devices' && (
@@ -190,7 +451,7 @@ export function SettingsPage() {
       )}
 
       {/* Admin guard banner for admin-only tabs */}
-      {tab !== 'devices' && !isAdmin && (
+      {isAdminOnlyTab && !isAdmin && (
         <Card className="border-danger-border">
           <CardContent className="p-8 text-center space-y-2">
             <ShieldAlert className="h-8 w-8 text-danger mx-auto" aria-hidden="true" />
@@ -210,7 +471,10 @@ export function SettingsPage() {
           <CardHeader>
             <div>
               <CardTitle>Users &amp; Role Assignments</CardTitle>
-              <CardDescription>RBAC enforced strictly on server endpoints</CardDescription>
+              <CardDescription>
+                Enterprise RBAC (viewer, responder/operator, approver, admin) enforced strictly on
+                server endpoints
+              </CardDescription>
             </div>
           </CardHeader>
           <CardContent className="divide-y divide-border p-0">
@@ -220,7 +484,14 @@ export function SettingsPage() {
                 className="px-5 py-4 flex flex-wrap items-center justify-between gap-3"
               >
                 <div>
-                  <p className="text-sm font-medium text-fg">{u.name}</p>
+                  <p className="text-sm font-medium text-fg flex items-center gap-2">
+                    {u.name}
+                    {u.totpEnabled && (
+                      <Badge tone="ok" className="text-[10px]">
+                        TOTP
+                      </Badge>
+                    )}
+                  </p>
                   <p className="text-xs font-mono text-fg-muted">{u.email}</p>
                 </div>
                 <Select
@@ -232,7 +503,9 @@ export function SettingsPage() {
                   }
                 >
                   <option value="viewer">viewer</option>
+                  <option value="responder">responder</option>
                   <option value="operator">operator</option>
+                  <option value="approver">approver</option>
                   <option value="admin">admin</option>
                 </Select>
               </div>
@@ -276,11 +549,7 @@ export function SettingsPage() {
                   </p>
                 </div>
                 {!k.revokedAt && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => revokeKey.mutate(k.id)}
-                  >
+                  <Button variant="danger" size="sm" onClick={() => revokeKey.mutate(k.id)}>
                     Revoke
                   </Button>
                 )}
@@ -295,10 +564,10 @@ export function SettingsPage() {
         <Card className={ksEnabled ? 'border-danger-border' : 'border-border-strong'}>
           <CardHeader>
             <div>
-              <CardTitle>Global Remediation Kill Switch</CardTitle>
+              <CardTitle>Tenant Remediation Kill Switch ({activeOrgId})</CardTitle>
               <CardDescription>
-                Immediately pauses all automated and approved remediation executions across every
-                service.
+                Immediately pauses all automated and approved remediation executions for this
+                organization.
               </CardDescription>
             </div>
             <Badge tone={ksEnabled ? 'danger' : 'ok'}>
@@ -338,15 +607,52 @@ export function SettingsPage() {
         </Card>
       )}
 
-      {/* Audit Log */}
+      {/* Audit Log + Hash-Chain Verification */}
       {tab === 'audit' && isAdmin && (
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Append-Only Audit Log</CardTitle>
-              <CardDescription>Security, RBAC, approval, and kill-switch events</CardDescription>
+              <CardTitle>Append-Only Audit Log (SHA-256 Hash-Chained)</CardTitle>
+              <CardDescription>
+                Tamper-evident <code className="font-mono">prevHash → entryHash</code> chain across
+                logins, MFA/TOTP, role changes, approvals, and kill-switch events
+              </CardDescription>
             </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={verifyChain.isPending}
+              onClick={() =>
+                verifyChain.mutate(undefined, {
+                  onSuccess: (res) => setChainResult(res),
+                })
+              }
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Verify Hash Chain
+            </Button>
           </CardHeader>
+          {chainResult && (
+            <div
+              role="status"
+              className={`mx-5 mb-3 rounded-lg border px-3.5 py-2.5 text-xs flex items-center gap-2 ${
+                chainResult.valid
+                  ? 'border-ok-border bg-ok-bg/60 text-ok'
+                  : 'border-danger-border bg-danger-bg/60 text-danger'
+              }`}
+            >
+              {chainResult.valid ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {chainResult.valid
+                  ? `Chain intact — verified ${chainResult.checkedCount} entries.`
+                  : `Integrity violation at ${chainResult.brokenAtId ?? 'unknown'}: ${chainResult.reason ?? 'hash mismatch'}`}
+              </span>
+            </div>
+          )}
           <CardContent className="divide-y divide-border p-0">
             {(auditQuery.data?.items ?? []).map((entry) => (
               <div
@@ -366,6 +672,11 @@ export function SettingsPage() {
                   <p className="text-fg-muted font-mono">
                     {entry.actorId} ({entry.actorRole}) → {entry.resourceType}:{entry.resourceId}
                   </p>
+                  {entry.entryHash && (
+                    <p className="text-[10px] font-mono text-fg-muted opacity-80">
+                      {entry.prevHash.slice(0, 10)} → {entry.entryHash.slice(0, 10)}
+                    </p>
+                  )}
                 </div>
                 <span className="font-mono text-fg-muted">
                   {formatTimestamp(entry.createdAt, timezone)}
@@ -441,10 +752,7 @@ export function SettingsPage() {
             variant="secondary"
             size="sm"
             onClick={() => {
-              if (revealedKey && navigator.clipboard) {
-                void navigator.clipboard.writeText(revealedKey);
-                addToast({ title: 'API key copied to clipboard', tone: 'info' });
-              }
+              if (revealedKey) copyText(revealedKey, 'API key');
             }}
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />

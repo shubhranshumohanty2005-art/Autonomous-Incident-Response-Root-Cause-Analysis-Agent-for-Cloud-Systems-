@@ -1,6 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import {
+  Building2,
   Clock,
+  Cloud,
+  Cpu,
   LogOut,
   Menu,
   Moon,
@@ -13,6 +16,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/api/client';
 import { signOutFirebase } from '@/lib/firebase';
+import { disconnectSocket } from '@/lib/socket';
 import { Badge, Button, MockBanner } from '@/components/ui';
 
 export function TopBar() {
@@ -24,10 +28,15 @@ export function TopBar() {
   const timezone = useUiStore((s) => s.timezone);
   const addToast = useUiStore((s) => s.addToast);
   const user = useAuthStore((s) => s.user);
+  const organization = useAuthStore((s) => s.organization);
   const clearSession = useAuthStore((s) => s.clearSession);
   const navigate = useNavigate();
 
+  const activeOrgId = organization?.id ?? user?.orgId ?? 'org-default';
+  const cloudOptIn = Boolean(organization?.allowCloudLlm);
+
   const handleLogout = async () => {
+    disconnectSocket();
     try {
       await apiClient.logout();
     } catch {
@@ -67,6 +76,41 @@ export function TopBar() {
 
       <div className="flex items-center gap-2 shrink-0">
         <MockBanner />
+
+        {user && (
+          <>
+            <span
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-2 py-1 text-[11px] font-mono text-fg-secondary"
+              title={`Active tenant: ${organization?.name ?? activeOrgId}`}
+              aria-label={`Tenant ${activeOrgId}`}
+            >
+              <Building2 className="h-3 w-3 text-accent" aria-hidden="true" />
+              <span className="max-w-28 truncate">{activeOrgId}</span>
+            </span>
+
+            <Badge
+              tone={cloudOptIn ? 'warn' : 'accent'}
+              className="hidden xl:inline-flex"
+              title={
+                cloudOptIn
+                  ? 'Organization opted into redacted cloud LLM routing (Groq/NVIDIA)'
+                  : 'Default local privacy mode (Ollama)'
+              }
+            >
+              {cloudOptIn ? (
+                <>
+                  <Cloud className="h-3 w-3" aria-hidden="true" />
+                  Cloud Opt-In
+                </>
+              ) : (
+                <>
+                  <Cpu className="h-3 w-3" aria-hidden="true" />
+                  Local Ollama
+                </>
+              )}
+            </Badge>
+          </>
+        )}
 
         <Badge tone={killSwitchActive ? 'danger' : 'ok'} className="hidden md:inline-flex">
           {killSwitchActive ? (

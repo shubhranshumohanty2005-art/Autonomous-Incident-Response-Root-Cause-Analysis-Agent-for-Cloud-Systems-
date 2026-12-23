@@ -3,11 +3,18 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { CommandPalette, KillSwitchBanner, ToastContainer } from '@/components/ui';
-import { useKillSwitchQuery } from '@/api/queries';
+import { useKillSwitchQuery, useOrganizationQuery } from '@/api/queries';
+import { useRealtimeSync } from '@/hooks/useRealtimeSync';
+import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 
 export function AppShell() {
+  useRealtimeSync();
+
+  const user = useAuthStore((s) => s.user);
+  const setOrganization = useAuthStore((s) => s.setOrganization);
   const { data: killSwitch } = useKillSwitchQuery();
+  const { data: org } = useOrganizationQuery(Boolean(user));
   const setKillSwitch = useUiStore((s) => s.setKillSwitch);
 
   useEffect(() => {
@@ -15,6 +22,12 @@ export function AppShell() {
       setKillSwitch(killSwitch.enabled, killSwitch.reason);
     }
   }, [killSwitch, setKillSwitch]);
+
+  useEffect(() => {
+    if (org) {
+      setOrganization(org);
+    }
+  }, [org, setOrganization]);
 
   return (
     <div className="min-h-screen flex bg-canvas text-fg">

@@ -84,7 +84,7 @@ export function AppRoutes() {
         <Route
           path="approvals"
           element={
-            <RoleGuard requiredRole="operator">
+            <RoleGuard requiredRole="responder">
               <ApprovalsPage />
             </RoleGuard>
           }

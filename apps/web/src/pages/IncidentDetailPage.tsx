@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Bot,
   CheckCircle2,
   Clock,
+  Copy,
   Cpu,
   FileText,
+  Fingerprint,
   GitCompare,
+  KeyRound,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -24,6 +28,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { Action, AgentName } from '@opspilot/shared';
 import {
   useApproveActionMutation,
   useIncidentDetailQuery,
@@ -32,8 +37,9 @@ import {
   useRejectActionMutation,
   useResolveIncidentMutation,
 } from '@/api/queries';
-import { formatDurationMs, formatPercent, formatTimestamp } from '@/lib/format';
-import { hasRequiredRole, requiredRoleForRisk } from '@/lib/severity';
+import { formatCountdown, formatDurationMs, formatPercent, formatTimestamp } from '@/lib/format';
+import { hasRequiredRole, isSamePrincipal, requiredRoleForRisk } from '@/lib/severity';
+import { subscribeIncident, unsubscribeIncident } from '@/lib/socket';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import {
@@ -48,6 +54,7 @@ import {
   EmptyState,
   ErrorState,
   IncidentStatusPill,
+  Input,
   MockBanner,
   Modal,
   PageSkeleton,
@@ -56,14 +63,17 @@ import {
   Textarea,
 } from '@/components/ui';
 
-const SCORE_LABELS: Array<{ key: keyof {
-  anomalyStrength: number;
-  onsetOrder: number;
-  graphPosition: number;
-  deployProximity: number;
-  logNovelty: number;
-  similarIncident: number;
-}; label: string }> = [
+const SCORE_LABELS: Array<{
+  key: keyof {
+    anomalyStrength: number;
+    onsetOrder: number;
+    graphPosition: number;
+    deployProximity: number;
+    logNovelty: number;
+    similarIncident: number;
+  };
+  label: string;
+}> = [
   { key: 'anomalyStrength', label: 'Anomaly' },
   { key: 'onsetOrder', label: 'Onset' },
   { key: 'graphPosition', label: 'Graph Pos' },
@@ -72,12 +82,36 @@ const SCORE_LABELS: Array<{ key: keyof {
   { key: 'similarIncident', label: 'Similar Inc' },
 ];
 
+const INVESTIGATION_LANES: AgentName[] = [
+  'planner',
+  'logs',
+  'metrics',
+  'traces',
+  'code_change',
+  'knowledge',
+  'synthesizer',
+  'critic',
+];
+
+function truncateHash(hash: string): string {
+  if (hash.length <= 18) return hash;
+  return `${hash.slice(0, 10)}…${hash.slice(-6)}`;
+}
+
+function untrustedSourceLabel(type: string): string {
+  if (type === 'git_diff' || type === 'deploy') return 'Untrusted Diff/Deploy';
+  if (type === 'runbook' || type === 'postmortem') return 'Untrusted RAG Chunk';
+  if (type === 'log') return 'Untrusted Log Excerpt';
+  return 'Untrusted Data';
+}
+
 export function IncidentDetailPage() {
   const { id = '' } = useParams();
   const user = useAuthStore((s) => s.user);
   const theme = useUiStore((s) => s.theme);
   const timezone = useUiStore((s) => s.timezone);
   const killSwitchActive = useUiStore((s) => s.killSwitchActive);
+  const addToast = useUiStore((s) => s.addToast);
 
   const detailQuery = useIncidentDetailQuery(id);
   const timelineQuery = useIncidentTimelineQuery(id);
@@ -88,9 +122,26 @@ export function IncidentDetailPage() {
 
   const [resolveOpen, setResolveOpen] = useState(false);
   const [resolutionText, setResolutionText] = useState('');
+  const [approveTarget, setApproveTarget] = useState<Action | null>(null);
+  const [totpCode, setTotpCode] = useState('');
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [selectedHypothesisId, setSelectedHypothesisId] = useState<string | null>(null);
+  const [highlightedEvidenceId, setHighlightedEvidenceId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!id) return;
+    subscribeIncident(id);
+    return () => {
+      unsubscribeIncident(id);
+    };
+  }, [id]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   if (detailQuery.isLoading) return <PageSkeleton cards={3} />;
   if (detailQuery.isError) {
@@ -125,7 +176,8 @@ export function IncidentDetailPage() {
 
   const { incident, evidence, hypotheses, agentSteps, actions, postmortemId } = detail;
   const timeline = timelineQuery.data ?? [];
-  const canOperate = hasRequiredRole(user?.role, 'operator');
+  const canOperate = hasRequiredRole(user?.role, 'responder');
+  const isInconclusive = incident.inconclusive || incident.status === 'inconclusive';
 
   const activeHypothesis =
     hypotheses.find((h) => h.id === selectedHypothesisId) ?? hypotheses[0] ?? null;
@@ -142,6 +194,21 @@ export function IncidentDetailPage() {
 
   const totalTokens = agentSteps.reduce((acc, s) => acc + s.tokens, 0);
   const totalLatencyMs = agentSteps.reduce((acc, s) => Math.max(acc, s.latencyMs), 0);
+
+  const stepByAgent = new Map(agentSteps.map((s) => [s.agent, s]));
+  const requiresTotpForTarget = Boolean(
+    approveTarget &&
+      (approveTarget.risk === 'medium' || approveTarget.risk === 'high' || user?.totpEnabled),
+  );
+  const totpValid = /^\d{6}$/.test(totpCode.trim());
+
+  const focusEvidence = (evId: string) => {
+    setHighlightedEvidenceId(evId);
+    const el = document.getElementById(`evidence-${evId}`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -162,7 +229,7 @@ export function IncidentDetailPage() {
               <IncidentStatusPill status={incident.status} />
               <span className="font-mono text-xs text-fg-muted">{incident.id}</span>
               <MockBanner />
-              {incident.inconclusive && (
+              {isInconclusive && (
                 <Badge tone="warn">
                   <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                   Inconclusive Verdict
@@ -197,7 +264,8 @@ export function IncidentDetailPage() {
                 </strong>
               </span>
               <span>
-                Alerts: <strong className="font-mono text-fg-secondary">{incident.alertCount}</strong>
+                Alerts:{' '}
+                <strong className="font-mono text-fg-secondary">{incident.alertCount}</strong>
               </span>
             </div>
           </div>
@@ -216,7 +284,7 @@ export function IncidentDetailPage() {
               size="sm"
               disabled={!canOperate}
               loading={reinvestigate.isPending}
-              title={!canOperate ? 'Requires operator or admin role' : undefined}
+              title={!canOperate ? 'Requires responder/operator role or higher' : undefined}
               onClick={() => reinvestigate.mutate()}
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -227,7 +295,7 @@ export function IncidentDetailPage() {
                 variant="primary"
                 size="sm"
                 disabled={!canOperate}
-                title={!canOperate ? 'Requires operator or admin role' : undefined}
+                title={!canOperate ? 'Requires responder/operator role or higher' : undefined}
                 onClick={() => setResolveOpen(true)}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -238,6 +306,23 @@ export function IncidentDetailPage() {
         </div>
       </div>
 
+      {/* Explicit Inconclusive Banner */}
+      {isInconclusive && (
+        <div
+          role="alert"
+          className="rounded-xl border border-warn-border bg-warn-bg/70 px-4 py-3.5 text-sm text-warn flex items-start gap-3"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">Inconclusive Root Cause — Weak or Conflicting Evidence</p>
+            <p className="text-xs leading-relaxed opacity-90">
+              The Critic/Verifier agent found insufficient grounded telemetry to confidently rank a
+              single culprit. Manual triage is recommended before approving any remediation action.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Parallel Agent Lanes */}
       <Card>
         <CardHeader>
@@ -247,7 +332,8 @@ export function IncidentDetailPage() {
               Parallel Investigation Lanes
             </CardTitle>
             <CardDescription>
-              Live agent status, provider/model routing, token consumption, and latency
+              Live agent status, provider/model routing (ollama/groq/nvidia/recorded), tool, tokens,
+              and latency
             </CardDescription>
           </div>
           <div className="flex items-center gap-3 text-xs font-mono text-fg-muted">
@@ -263,50 +349,75 @@ export function IncidentDetailPage() {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-              {agentSteps.map((step) => (
-                <div
-                  key={step.id}
-                  className="rounded-lg border border-border bg-surface-elevated p-3.5 space-y-2 flex flex-col justify-between"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold uppercase text-fg">
-                        {step.agent}
-                      </span>
-                      <Badge
-                        tone={
-                          step.status === 'succeeded'
-                            ? 'ok'
-                            : step.status === 'failed' || step.status === 'timed_out'
-                              ? 'danger'
-                              : step.status === 'running'
-                                ? 'accent'
-                                : 'neutral'
-                        }
-                      >
-                        {step.status}
-                      </Badge>
+              {INVESTIGATION_LANES.map((agentName) => {
+                const step = stepByAgent.get(agentName);
+                if (!step) {
+                  return (
+                    <div
+                      key={agentName}
+                      className="rounded-lg border border-dashed border-border bg-surface-sunken/50 p-3.5 space-y-2 flex flex-col justify-between"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold uppercase text-fg-muted">
+                          {agentName}
+                        </span>
+                        <Badge tone="neutral">queued</Badge>
+                      </div>
+                      <p className="text-xs text-fg-muted">Awaiting lane execution…</p>
                     </div>
-                    <p className="text-[11px] font-mono text-fg-muted truncate">
-                      {step.provider} / {step.model}
-                    </p>
-                    <p className="text-xs text-fg-secondary leading-relaxed line-clamp-3">
-                      {step.outputSummary}
-                    </p>
-                  </div>
+                  );
+                }
+                return (
+                  <div
+                    key={step.id}
+                    data-agent-lane={step.agent}
+                    className="rounded-lg border border-border bg-surface-elevated p-3.5 space-y-2 flex flex-col justify-between"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold uppercase text-fg">
+                          {step.agent}
+                        </span>
+                        <Badge
+                          tone={
+                            step.status === 'succeeded'
+                              ? 'ok'
+                              : step.status === 'failed' || step.status === 'timed_out'
+                                ? 'danger'
+                                : step.status === 'running'
+                                  ? 'accent'
+                                  : 'neutral'
+                          }
+                        >
+                          {step.status}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] font-mono text-fg-muted truncate">
+                        {step.provider} / {step.model}
+                      </p>
+                      {step.tool && (
+                        <p className="text-[10px] font-mono text-accent truncate">
+                          tool: {step.tool}
+                        </p>
+                      )}
+                      <p className="text-xs text-fg-secondary leading-relaxed line-clamp-3">
+                        {step.outputSummary}
+                      </p>
+                    </div>
 
-                  <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] font-mono text-fg-muted">
-                    <span className="inline-flex items-center gap-1">
-                      <Cpu className="h-3 w-3" aria-hidden="true" />
-                      {step.tokens} tok
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3 w-3" aria-hidden="true" />
-                      {formatDurationMs(step.latencyMs)}
-                    </span>
+                    <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] font-mono text-fg-muted">
+                      <span className="inline-flex items-center gap-1">
+                        <Cpu className="h-3 w-3" aria-hidden="true" />
+                        {step.tokens} tok
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        {formatDurationMs(step.latencyMs)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
@@ -319,7 +430,7 @@ export function IncidentDetailPage() {
             <div>
               <CardTitle>Ranked Hypotheses &amp; Critic Verdicts</CardTitle>
               <CardDescription>
-                Weighted root-cause ranking grounded in verified evidence IDs
+                Click any evidence or counter-evidence badge to jump to its source excerpt
               </CardDescription>
             </div>
           </CardHeader>
@@ -333,10 +444,17 @@ export function IncidentDetailPage() {
               hypotheses.map((hyp) => {
                 const selected = activeHypothesis?.id === hyp.id;
                 return (
-                  <button
+                  <div
                     key={hyp.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedHypothesisId(hyp.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedHypothesisId(hyp.id);
+                      }
+                    }}
                     className={`w-full text-left rounded-lg border p-4 transition-colors cursor-pointer space-y-2 ${
                       selected
                         ? 'border-accent bg-accent-soft/50'
@@ -377,17 +495,39 @@ export function IncidentDetailPage() {
                     )}
                     <div className="flex items-center gap-2 flex-wrap pt-1">
                       {hyp.evidenceIds.map((evId) => (
-                        <Badge key={evId} tone="accent" className="font-mono text-[10px]">
-                          +{evId}
-                        </Badge>
+                        <button
+                          key={evId}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            focusEvidence(evId);
+                          }}
+                          className="cursor-pointer"
+                          aria-label={`Jump to supporting evidence ${evId}`}
+                        >
+                          <Badge tone="accent" className="font-mono text-[10px] hover:brightness-110">
+                            +{evId}
+                          </Badge>
+                        </button>
                       ))}
                       {hyp.counterEvidenceIds.map((evId) => (
-                        <Badge key={evId} tone="danger" className="font-mono text-[10px]">
-                          −{evId}
-                        </Badge>
+                        <button
+                          key={evId}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            focusEvidence(evId);
+                          }}
+                          className="cursor-pointer"
+                          aria-label={`Jump to counter-evidence ${evId}`}
+                        >
+                          <Badge tone="danger" className="font-mono text-[10px] hover:brightness-110">
+                            Counter: −{evId}
+                          </Badge>
+                        </button>
                       ))}
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -433,12 +573,24 @@ export function IncidentDetailPage() {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="H1" fill={theme === 'dark' ? '#38bdf8' : '#0284c7'} radius={[0, 4, 4, 0]} />
+                    <Bar
+                      dataKey="H1"
+                      fill={theme === 'dark' ? '#38bdf8' : '#0284c7'}
+                      radius={[0, 4, 4, 0]}
+                    />
                     {hypotheses[1] && (
-                      <Bar dataKey="H2" fill={theme === 'dark' ? '#fbbf24' : '#d97706'} radius={[0, 4, 4, 0]} />
+                      <Bar
+                        dataKey="H2"
+                        fill={theme === 'dark' ? '#fbbf24' : '#d97706'}
+                        radius={[0, 4, 4, 0]}
+                      />
                     )}
                     {hypotheses[2] && (
-                      <Bar dataKey="H3" fill={theme === 'dark' ? '#94a3b8' : '#64748b'} radius={[0, 4, 4, 0]} />
+                      <Bar
+                        dataKey="H3"
+                        fill={theme === 'dark' ? '#94a3b8' : '#64748b'}
+                        radius={[0, 4, 4, 0]}
+                      />
                     )}
                   </BarChart>
                 </ResponsiveContainer>
@@ -457,8 +609,8 @@ export function IncidentDetailPage() {
               Proposed Remediation Actions
             </CardTitle>
             <CardDescription>
-              Allow-listed actions only (restart, rollback, scale, feature_flag) with dry-run diff
-              and rollback plan
+              Allow-listed actions only (restart, rollback, scale, feature_flag) with action-bound
+              hash, dry-run diff, rollback plan, and TOTP gating
             </CardDescription>
           </div>
         </CardHeader>
@@ -471,7 +623,11 @@ export function IncidentDetailPage() {
           ) : (
             actions.map((action) => {
               const reqRole = requiredRoleForRisk(action.risk);
-              const allowed = hasRequiredRole(user?.role, reqRole);
+              const roleAllowed = hasRequiredRole(user?.role, reqRole);
+              const selfRequested = isSamePrincipal(action.requestedBy, user);
+              const allowed = roleAllowed && !selfRequested;
+              const countdown = formatCountdown(action.expiresAt, nowMs);
+
               return (
                 <div
                   key={action.id}
@@ -486,12 +642,45 @@ export function IncidentDetailPage() {
                         <RiskPill risk={action.risk} />
                         <ActionStatusPill status={action.status} />
                         <span className="font-mono text-xs text-fg-muted">{action.id}</span>
+                        {action.status === 'pending' && (
+                          <Badge tone={countdown.expired ? 'danger' : 'warn'} className="font-mono">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            {countdown.expired ? 'Expired' : countdown.label}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-fg-secondary">
                         Requested by <span className="font-mono">{action.requestedBy}</span> •
                         Requires <span className="font-mono font-semibold text-fg">{reqRole}</span>{' '}
-                        approval
+                        approval (requester ≠ approver)
                       </p>
+                      <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono pt-0.5">
+                        {(action.currentVersion || action.targetVersion) && (
+                          <span className="inline-flex items-center gap-1 rounded border border-border bg-surface-sunken px-2 py-0.5 text-fg-secondary">
+                            <span>{action.currentVersion ?? 'unknown'}</span>
+                            <ArrowRight className="h-3 w-3 text-accent" aria-hidden="true" />
+                            <span className="font-semibold text-fg">
+                              {action.targetVersion ?? 'target'}
+                            </span>
+                          </span>
+                        )}
+                        {action.actionHash && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (navigator.clipboard) {
+                                void navigator.clipboard.writeText(action.actionHash!);
+                                addToast({ title: 'Action hash copied', tone: 'info' });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded border border-border bg-surface-sunken px-2 py-0.5 text-fg-muted hover:text-fg cursor-pointer"
+                          >
+                            <Fingerprint className="h-3 w-3 text-accent" aria-hidden="true" />
+                            <span>{truncateHash(action.actionHash)}</span>
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {action.status === 'pending' && (
@@ -499,7 +688,7 @@ export function IncidentDetailPage() {
                         <Button
                           variant="danger"
                           size="sm"
-                          disabled={!allowed}
+                          disabled={!roleAllowed}
                           onClick={() => setRejectTargetId(action.id)}
                         >
                           Reject
@@ -507,16 +696,21 @@ export function IncidentDetailPage() {
                         <Button
                           variant="primary"
                           size="sm"
-                          disabled={!allowed || killSwitchActive}
+                          disabled={!allowed || countdown.expired || killSwitchActive}
                           loading={approveAction.isPending}
                           title={
                             killSwitchActive
                               ? 'Global kill switch is active'
-                              : !allowed
-                                ? `Requires ${reqRole} role`
-                                : undefined
+                              : selfRequested
+                                ? 'Separation of duties: requester cannot approve own action'
+                                : !roleAllowed
+                                  ? `Requires ${reqRole} role`
+                                  : undefined
                           }
-                          onClick={() => approveAction.mutate(action.id)}
+                          onClick={() => {
+                            setTotpCode('');
+                            setApproveTarget(action);
+                          }}
                         >
                           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                           Approve Action
@@ -570,7 +764,7 @@ export function IncidentDetailPage() {
           <CardHeader>
             <div>
               <CardTitle>Evidence Viewer</CardTitle>
-              <CardDescription>Source queries, excerpts, and chunk references</CardDescription>
+              <CardDescription>Source queries, excerpts, diffs, and chunk references</CardDescription>
             </div>
             <Badge tone="warn">
               <AlertTriangle className="h-3 w-3" aria-hidden="true" />
@@ -586,7 +780,7 @@ export function IncidentDetailPage() {
               <span>
                 <strong>Prompt-injection defense:</strong> Logs, metrics, traces, git diffs, and
                 runbook excerpts are strictly <strong>untrusted data</strong>. They are rendered
-                as plain text only and cannot trigger tool calls or remediation actions.
+                as inert plain text only and cannot execute scripts or trigger tool calls.
               </span>
             </div>
 
@@ -596,33 +790,44 @@ export function IncidentDetailPage() {
                 description="Evidence items collected during investigation appear here with immutable source links."
               />
             ) : (
-              evidence.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-lg border border-border bg-surface-sunken p-3.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <Badge tone="accent" className="uppercase font-mono text-[10px]">
-                        {ev.type}
-                      </Badge>
-                      <span className="font-mono text-xs font-semibold text-fg">{ev.id}</span>
-                      {ev.chunkId && (
-                        <Badge tone="neutral" className="font-mono text-[10px]">
-                          {ev.chunkId}
+              evidence.map((ev) => {
+                const isHighlighted = highlightedEvidenceId === ev.id;
+                return (
+                  <div
+                    key={ev.id}
+                    id={`evidence-${ev.id}`}
+                    className={`rounded-lg border p-3.5 space-y-2 transition-colors ${
+                      isHighlighted
+                        ? 'border-accent bg-accent-soft/40 ring-2 ring-accent/30'
+                        : 'border-border bg-surface-sunken'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge tone="accent" className="uppercase font-mono text-[10px]">
+                          {ev.type}
                         </Badge>
-                      )}
+                        <span className="font-mono text-xs font-semibold text-fg">{ev.id}</span>
+                        <Badge tone="warn" className="text-[10px]">
+                          {untrustedSourceLabel(ev.type)}
+                        </Badge>
+                        {ev.chunkId && (
+                          <Badge tone="neutral" className="font-mono text-[10px]">
+                            {ev.chunkId}
+                          </Badge>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-fg-muted">{ev.sourceRef}</span>
                     </div>
-                    <span className="font-mono text-[11px] text-fg-muted">{ev.sourceRef}</span>
+                    <p className="font-mono text-[11px] text-fg-muted bg-surface px-2.5 py-1.5 rounded border border-border break-all">
+                      Query: {ev.query}
+                    </p>
+                    <pre className="font-mono text-xs text-fg-secondary whitespace-pre-wrap break-words leading-relaxed">
+                      {ev.excerpt}
+                    </pre>
                   </div>
-                  <p className="font-mono text-[11px] text-fg-muted bg-surface px-2.5 py-1.5 rounded border border-border break-all">
-                    Query: {ev.query}
-                  </p>
-                  <pre className="font-mono text-xs text-fg-secondary whitespace-pre-wrap break-words leading-relaxed">
-                    {ev.excerpt}
-                  </pre>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -665,6 +870,93 @@ export function IncidentDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Approve Action Modal (actionHash + fresh TOTP) */}
+      <Modal
+        open={Boolean(approveTarget)}
+        onClose={() => {
+          setApproveTarget(null);
+          setTotpCode('');
+        }}
+        title="Confirm Action-Bound Approval"
+        description={
+          approveTarget
+            ? `Approve ${approveTarget.type.toUpperCase()} (${approveTarget.risk} risk) for incident ${approveTarget.incidentId}.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setApproveTarget(null);
+                setTotpCode('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={approveAction.isPending}
+              disabled={requiresTotpForTarget && !totpValid}
+              onClick={() => {
+                if (!approveTarget) return;
+                approveAction.mutate(
+                  {
+                    id: approveTarget.id,
+                    totpCode: totpCode.trim() || undefined,
+                    actionHash: approveTarget.actionHash ?? undefined,
+                  },
+                  {
+                    onSuccess: () => {
+                      setApproveTarget(null);
+                      setTotpCode('');
+                    },
+                  },
+                );
+              }}
+            >
+              Confirm Approval
+            </Button>
+          </>
+        }
+      >
+        {approveTarget && (
+          <div className="space-y-3 text-xs">
+            {approveTarget.actionHash && (
+              <div className="rounded-lg border border-border bg-surface-sunken px-3 py-2 space-y-1">
+                <span className="text-[10px] uppercase tracking-wider text-fg-muted">
+                  Action Hash Fingerprint
+                </span>
+                <code className="block font-mono text-[11px] text-fg break-all">
+                  {approveTarget.actionHash}
+                </code>
+              </div>
+            )}
+            <p className="text-fg-secondary">{approveTarget.dryRunResult?.expectedEffect}</p>
+            {requiresTotpForTarget && (
+              <label className="block space-y-1.5 pt-2 border-t border-border">
+                <span className="text-xs font-medium text-fg flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-warn" aria-hidden="true" />
+                  Fresh 6-digit TOTP Authenticator Code
+                </span>
+                <Input
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  aria-label="TOTP approval code"
+                  placeholder="123456"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="font-mono tracking-[0.35em] text-center text-base"
+                />
+              </label>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Resolve Modal */}
       <Modal
