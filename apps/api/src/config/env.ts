@@ -78,7 +78,12 @@ const EnvInputSchema = z
       .string()
       .optional()
       .default('')
-      .transform((value) => value.replace(/\\n/g, '\n')),
+      .transform((value) =>
+        value
+          .trim()
+          .replace(/^["']|["']$/g, '')
+          .replace(/\\n/g, '\n'),
+      ),
 
     OTP_EMAIL_TRANSPORT: z.enum(['smtp', 'console']).default('console'),
     SMTP_HOST: z.string().default('smtp.gmail.com'),
