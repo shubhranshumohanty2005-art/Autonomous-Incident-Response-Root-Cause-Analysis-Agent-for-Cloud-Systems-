@@ -3,7 +3,7 @@
 > Every agent updates its own row whenever completing a milestone or hitting a blocker.
 
 ## Current Phase
-- **Wave:** Wave 2 (Intelligence, Security, Executor & Eval) — **MERGED** (`ai -> api -> platform -> web`). Full verification & `wave-2` tag in progress.
+- **Wave:** Wave 2 (Intelligence, Security, Executor & Eval) — **DONE** (merged `ai -> api -> platform -> web`, verified, tagged `wave-2`, pushed). Waiting for user approval before Wave 3.
 
 ## Agent Board
 
