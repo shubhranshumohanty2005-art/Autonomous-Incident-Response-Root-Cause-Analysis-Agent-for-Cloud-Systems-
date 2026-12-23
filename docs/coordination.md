@@ -18,4 +18,11 @@
 
 ## Active Requests
 
-_None yet. Wave 0 baseline contracts are frozen at tag `wave-0-contracts` once committed._
+### [REQ-001] Update CI Python dependency install to `apps/ai/requirements.txt`
+- **From:** Agent C
+- **Date:** 2026-12-23
+- **Status:** pending
+- **Target contract:** `.github/workflows/ci.yml` (`python-checks` job)
+- **Change needed:** Install `apps/ai/requirements.txt` (which includes CPU-only PyTorch via `--extra-index-url https://download.pytorch.org/whl/cpu`) instead of `apps/ai/requirements-wave0.txt` so Wave 1 ML/RAG tests run in CI.
+- **Reason / blocker:** Agent C does not own `.github/workflows/ci.yml`; new Wave 1 modules/tests require `numpy`, `pandas`, `scikit-learn`, `drain3`, `qdrant-client`, `rank-bm25`, `mlflow-skinny`, `prophet`, `sentence-transformers`, and CPU-only `torch`.
+- **Impact:** CI `python-checks` job only. No schema or API contract changes.
