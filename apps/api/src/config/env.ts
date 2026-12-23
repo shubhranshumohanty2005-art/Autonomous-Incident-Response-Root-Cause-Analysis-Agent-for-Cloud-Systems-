@@ -26,6 +26,8 @@ const CommaListSchema = z
       .filter((item) => item.length > 0),
   );
 
+const stripQuotes = (value: string): string => value.trim().replace(/^["']|["']$/g, '');
+
 const EnvInputSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -72,26 +74,21 @@ const EnvInputSchema = z
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
     TRUSTED_DEVICE_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
 
-    FIREBASE_PROJECT_ID: z.string().optional().default(''),
-    FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
+    FIREBASE_PROJECT_ID: z.string().optional().default('').transform(stripQuotes),
+    FIREBASE_CLIENT_EMAIL: z.string().optional().default('').transform(stripQuotes),
     FIREBASE_PRIVATE_KEY: z
       .string()
       .optional()
       .default('')
-      .transform((value) =>
-        value
-          .trim()
-          .replace(/^["']|["']$/g, '')
-          .replace(/\\n/g, '\n'),
-      ),
+      .transform((value) => stripQuotes(value).replace(/\\n/g, '\n')),
 
     OTP_EMAIL_TRANSPORT: z.enum(['smtp', 'console']).default('console'),
-    SMTP_HOST: z.string().default('smtp.gmail.com'),
+    SMTP_HOST: z.string().default('smtp.gmail.com').transform(stripQuotes),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
     SMTP_SECURE: BooleanFromEnvSchema.default(true),
-    SMTP_USER: z.string().optional().default(''),
-    SMTP_PASS: z.string().optional().default(''),
-    SMTP_FROM: z.string().default('OpsPilot Security <no-reply@example.com>'),
+    SMTP_USER: z.string().optional().default('').transform(stripQuotes),
+    SMTP_PASS: z.string().optional().default('').transform(stripQuotes),
+    SMTP_FROM: z.string().default('OpsPilot Security <no-reply@example.com>').transform(stripQuotes),
 
     OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
     OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
