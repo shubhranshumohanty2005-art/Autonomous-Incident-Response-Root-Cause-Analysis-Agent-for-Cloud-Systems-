@@ -1,0 +1,159 @@
+{
+  "scenario_id": "test-03-cpu-spike-payment-crypto-loop",
+  "split": "test",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "cpu_spike",
+  "expected_action": "scale",
+  "expected_action_params": {
+    "service": "payment",
+    "targetReplicas": 3
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.88,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.03,
+        "latency_p95_ms": 740.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 44,
+        "log_novelty_score": 0.18,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "upstream slow response from payment"
+        ],
+        "trace_error_ratio": 0.03,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "catalog health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.79,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 690.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 29,
+        "log_novelty_score": 0.22,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment call exceeded soft latency budget"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.85,
+        "cpu_ratio": 0.92,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 620.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 9,
+        "log_novelty_score": 0.62,
+        "new_error_templates": [
+          "worker loop cpu saturation threshold exceeded"
+        ],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "cpu_pressure service=payment ratio=0.92",
+          "request queue depth rising"
+        ],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.72
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighCPU",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 29
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 49
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 65
+      },
+      {
+        "alertname": "HighCPU",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 80
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 4,
+  "grouped_expected_incidents": 1,
+  "notes": "Payment CPU saturation from unbounded signature retry loop."
+}

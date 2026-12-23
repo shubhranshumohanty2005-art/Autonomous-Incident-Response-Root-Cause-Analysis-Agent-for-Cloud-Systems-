@@ -1,0 +1,155 @@
+{
+  "scenario_id": "tune-06-misleading-deploy-before-memleak",
+  "split": "tune",
+  "category": "misleading_deploy",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "memory_leak",
+  "expected_action": "restart",
+  "expected_action_params": {
+    "service": "payment",
+    "reason": "Reclaim leaked buffers"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.19,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 95.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 60,
+        "log_novelty_score": 0.08,
+        "new_error_templates": [],
+        "deploy_recent": true,
+        "deploy_age_sec": 95,
+        "deploy_sha": "aa11bb22cc33",
+        "deploy_message": "chore: update footer copyright text",
+        "log_samples": [
+          "deploy_activated sha=aa11bb22cc33",
+          "gateway healthy"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "catalog health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.84,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.05,
+        "latency_p95_ms": 590.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 55,
+        "log_novelty_score": 0.2,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "upstream payment slow during gc pause"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.78,
+        "cpu_ratio": 0.12,
+        "memory_mb": 91.5,
+        "memory_growth_mb_per_min": 5.9,
+        "error_rate": 0.002,
+        "latency_p95_ms": 480.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 15,
+        "log_novelty_score": 0.71,
+        "new_error_templates": [
+          "gc pause exceeded 400ms",
+          "memory buffer retained after request"
+        ],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "memory_pressure service=payment rss_mb=91.5",
+          "heap growth monotonic"
+        ],
+        "trace_error_ratio": 0.06,
+        "similar_incident_score": 0.76
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "MemoryLeak",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 40
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 68
+      },
+      {
+        "alertname": "MemoryLeak",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 95
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Harmless footer deploy on gateway precedes unrelated payment memory leak; tests deploy-bias resistance."
+}

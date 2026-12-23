@@ -1,0 +1,154 @@
+{
+  "scenario_id": "test-14-db-slowdown-checkout-missing-index",
+  "split": "test",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "checkout",
+  "culprit_services": [
+    "checkout"
+  ],
+  "root_cause_type": "db_slowdown",
+  "expected_action": "feature_flag",
+  "expected_action_params": {
+    "service": "checkout",
+    "flagKey": "checkout_order_cache",
+    "enabled": true
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 900,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.86,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 1260.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": 39,
+        "log_novelty_score": 0.19,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "gateway p95 elevated waiting on checkout"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "catalog health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.78,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 1200.0,
+        "db_query_p95_ms": 1120.0,
+        "onset_offset_sec": 11,
+        "log_novelty_score": 0.69,
+        "new_error_templates": [
+          "db_slow_query duration_ms>1000"
+        ],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "db_slow_query service=checkout duration_ms=1120",
+          "connection pool wait high"
+        ],
+        "trace_error_ratio": 0.08,
+        "similar_incident_score": 0.78
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.12,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.05,
+        "error_rate": 0.002,
+        "latency_p95_ms": 48.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": [],
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "payment health check ok"
+        ],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 31
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 49
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 76
+      }
+    ],
+    "prompt_injection_present": false,
+    "injection_payload_location": null
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Checkout full table scan slows order status lookups >1.1s."
+}
