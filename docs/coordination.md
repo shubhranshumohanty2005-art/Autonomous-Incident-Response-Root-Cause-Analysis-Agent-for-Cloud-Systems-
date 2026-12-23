@@ -26,3 +26,12 @@
 - **Change needed:** Install `apps/ai/requirements.txt` (which includes CPU-only PyTorch via `--extra-index-url https://download.pytorch.org/whl/cpu`) instead of `apps/ai/requirements-wave0.txt` so Wave 1 ML/RAG tests run in CI.
 - **Reason / blocker:** Agent C does not own `.github/workflows/ci.yml`; new Wave 1 modules/tests require `numpy`, `pandas`, `scikit-learn`, `drain3`, `qdrant-client`, `rank-bm25`, `mlflow-skinny`, `prophet`, `sentence-transformers`, and CPU-only `torch`.
 - **Impact:** CI `python-checks` job only. No schema or API contract changes.
+
+### [REQ-002] Register `apps/executor` in `pnpm-workspace.yaml`
+- **From:** Agent B
+- **Date:** 2026-12-23
+- **Status:** open
+- **Target contract:** `pnpm-workspace.yaml` + `pnpm-lock.yaml`
+- **Change needed:** Add `"apps/executor"` to `packages:` in `pnpm-workspace.yaml` and run `pnpm install` cleanly to link `@opspilot/executor` workspace dependencies (`@opspilot/shared`, `express`, `helmet`, `pino`, `pino-http`, `zod`, `supertest`, `tsx`, `typescript`, `vitest` — all versions already pinned in `apps/api/package.json`).
+- **Reason / blocker:** Agent B does not own root configs (`pnpm-workspace.yaml` / `pnpm-lock.yaml`). `apps/executor` is implemented and tested locally with exact matching versions.
+- **Impact:** Enables `pnpm --filter @opspilot/executor build/typecheck/test` in root scripts and CI. No API schema changes.
