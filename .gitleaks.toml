@@ -1,0 +1,10 @@
+title = "OpsPilot gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test fixtures for deterministic secret/PII redactor parity tests (NOT real credentials)"
+paths = [
+  '''packages/shared/fixtures/redactor-cases\.json$''',
+]

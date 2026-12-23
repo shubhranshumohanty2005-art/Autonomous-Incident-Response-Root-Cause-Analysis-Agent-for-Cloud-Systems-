@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -50,7 +50,7 @@ class LokiReadTool:
         *,
         base_url: str | None = None,
         client: httpx.Client | None = None,
-        fixture_logs: dict[str, Sequence[str]] | None = None,
+        fixture_logs: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         self._base_url = (base_url or os.getenv("LOKI_URL") or "").rstrip("/")
         self._client = client

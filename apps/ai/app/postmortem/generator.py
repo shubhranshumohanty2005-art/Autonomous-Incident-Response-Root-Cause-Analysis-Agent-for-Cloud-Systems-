@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -49,7 +49,7 @@ class PostmortemGenerateInput(BaseModel):
     customRedactionPatterns: list[str] = Field(default_factory=list)
 
 
-def _resolve_tz(tz_name: str) -> tuple[ZoneInfo | UTC.__class__, str]:
+def _resolve_tz(tz_name: str) -> tuple[ZoneInfo | timezone, str]:
     cleaned = (tz_name or "UTC").strip()
     if cleaned.upper() == "UTC":
         return UTC, "UTC"

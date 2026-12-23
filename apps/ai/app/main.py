@@ -336,6 +336,7 @@ def internal_chat(
         custom_redaction_patterns=pats,
     )
 
+    provider: str
     try:
         resp = router.complete(
             LlmRequest(

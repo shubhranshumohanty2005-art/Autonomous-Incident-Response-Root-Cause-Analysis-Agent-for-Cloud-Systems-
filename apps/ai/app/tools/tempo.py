@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -26,7 +26,7 @@ class TempoReadTool:
         *,
         base_url: str | None = None,
         client: httpx.Client | None = None,
-        fixture_traces: dict[str, Sequence[dict[str, Any]]] | None = None,
+        fixture_traces: Mapping[str, Sequence[dict[str, Any]]] | None = None,
     ) -> None:
         self._base_url = (base_url or os.getenv("TEMPO_URL") or "").rstrip("/")
         self._client = client

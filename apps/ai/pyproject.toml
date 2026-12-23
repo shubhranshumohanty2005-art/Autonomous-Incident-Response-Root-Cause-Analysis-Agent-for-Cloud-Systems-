@@ -17,6 +17,28 @@ python_version = "3.11"
 strict = true
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = [
+  "drain3",
+  "drain3.*",
+  "joblib",
+  "joblib.*",
+  "mlflow",
+  "mlflow.*",
+  "pandas",
+  "pandas.*",
+  "prophet",
+  "prophet.*",
+  "rank_bm25",
+  "rank_bm25.*",
+  "sklearn",
+  "sklearn.*",
+  "yaml",
+  "yaml.*",
+]
+ignore_missing_imports = true
+follow_imports = "silent"
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +26,7 @@ class GitHistoryReadTool:
         self,
         *,
         repo_path: str | Path | None = None,
-        fixture_deploys: dict[str, Sequence[dict[str, Any]]] | None = None,
+        fixture_deploys: Mapping[str, Sequence[dict[str, Any]]] | None = None,
     ) -> None:
         self._repo_path = Path(repo_path).resolve() if repo_path else None
         self._fixture_deploys = {k: list(v) for k, v in (fixture_deploys or {}).items()}

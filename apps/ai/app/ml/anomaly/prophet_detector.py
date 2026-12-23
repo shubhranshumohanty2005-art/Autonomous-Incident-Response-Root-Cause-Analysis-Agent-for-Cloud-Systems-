@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -96,7 +97,7 @@ class ProphetResidualDetector:
             model = Prophet(
                 interval_width=self.interval_width,
                 changepoint_prior_scale=self.changepoint_prior_scale,
-                daily_seasonality=self.daily_seasonality,
+                daily_seasonality=cast(Any, self.daily_seasonality),
                 weekly_seasonality=False,
                 yearly_seasonality=False,
             )

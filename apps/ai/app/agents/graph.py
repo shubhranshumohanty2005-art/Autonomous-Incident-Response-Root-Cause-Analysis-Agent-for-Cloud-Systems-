@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal, cast
 
 from langgraph.graph import END, START, StateGraph
 
@@ -244,7 +244,9 @@ class IncidentInvestigator:
             "step_count": step_idx + 1,
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **next_state_partial}, "planner"))  # type: ignore[arg-type]
+        cps.append(
+            self._make_checkpoint(cast(GraphState, {**state, **next_state_partial}), "planner")
+        )
         next_state_partial["checkpoints"] = cps
         return next_state_partial
 
@@ -344,7 +346,7 @@ class IncidentInvestigator:
                     "\n".join(r.framed_excerpt for r in queried)
                     or f"{len(svc_alerts)} alert(s)"
                 )
-                ev_type = "metric" if queried else "anomaly"
+                ev_type: Literal["metric", "anomaly"] = "metric" if queried else "anomaly"
                 ev_list.append(
                     Evidence(
                         id=f"ev-met-{svc}-{uuid.uuid4().hex[:6]}",
@@ -623,7 +625,11 @@ class IncidentInvestigator:
             "step_count": new_count,
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **partial}, "parallel_investigation"))  # type: ignore[arg-type]
+        cps.append(
+            self._make_checkpoint(
+                cast(GraphState, {**state, **partial}), "parallel_investigation"
+            )
+        )
         partial["checkpoints"] = cps
         return partial
 
@@ -705,7 +711,7 @@ class IncidentInvestigator:
             "step_count": step_idx + 1,
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **partial}, "knowledge"))  # type: ignore[arg-type]
+        cps.append(self._make_checkpoint(cast(GraphState, {**state, **partial}), "knowledge"))
         partial["checkpoints"] = cps
         return partial
 
@@ -816,7 +822,7 @@ class IncidentInvestigator:
             "step_count": step_idx + 1,
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **partial}, "synthesizer"))  # type: ignore[arg-type]
+        cps.append(self._make_checkpoint(cast(GraphState, {**state, **partial}), "synthesizer"))
         partial["checkpoints"] = cps
         return partial
 
@@ -877,7 +883,7 @@ class IncidentInvestigator:
             "step_count": step_idx + 1,
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **partial}, "critic"))  # type: ignore[arg-type]
+        cps.append(self._make_checkpoint(cast(GraphState, {**state, **partial}), "critic"))
         partial["checkpoints"] = cps
         return partial
 
@@ -946,7 +952,7 @@ class IncidentInvestigator:
             "summary": summary[:1000],
         }
         cps = list(state.get("checkpoints", []))
-        cps.append(self._make_checkpoint({**state, **partial}, "report"))  # type: ignore[arg-type]
+        cps.append(self._make_checkpoint(cast(GraphState, {**state, **partial}), "report"))
         partial["checkpoints"] = cps
         return partial
 

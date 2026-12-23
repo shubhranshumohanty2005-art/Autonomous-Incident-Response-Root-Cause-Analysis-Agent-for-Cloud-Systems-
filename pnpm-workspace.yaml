@@ -14,3 +14,6 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - bullmq@6.9.1
+
+overrides:
+  '@grpc/grpc-js': 1.14.7
