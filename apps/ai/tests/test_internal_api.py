@@ -21,35 +21,54 @@ def test_internal_knowledge_search_auth_and_response_contract(
         collection_name="test_api_rag",
         embedder=OfflineTestEmbedder(),
     )
-    count = bootstrap_knowledge_store(store, KNOWLEDGE_DIR)
+    count = bootstrap_knowledge_store(store, KNOWLEDGE_DIR, org_id="org-test")
     assert count > 0
     app.state.knowledge_store = store
     client = TestClient(app)
 
     # Fails closed when token env var is absent
     monkeypatch.delenv("INTERNAL_SERVICE_TOKEN", raising=False)
-    r_unconfigured = client.post("/internal/knowledge/search", json={"query": "checkout timeout"})
+    r_unconfigured = client.post(
+        "/internal/knowledge/search",
+        json={"orgId": "org-test", "query": "checkout timeout"},
+    )
     assert r_unconfigured.status_code == 503
 
     monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "test-secret-token-123")
 
     # Missing header -> 401
-    r_missing = client.post("/internal/knowledge/search", json={"query": "checkout timeout"})
+    r_missing = client.post(
+        "/internal/knowledge/search",
+        json={"orgId": "org-test", "query": "checkout timeout"},
+    )
     assert r_missing.status_code == 401
 
     # Wrong token -> 401
     r_bad = client.post(
         "/internal/knowledge/search",
         headers={"Authorization": "Bearer wrong-token"},
-        json={"query": "checkout timeout"},
+        json={"orgId": "org-test", "query": "checkout timeout"},
     )
     assert r_bad.status_code == 401
+
+    # Missing orgId -> 422 validation error (mandatory tenant filter)
+    r_no_org = client.post(
+        "/internal/knowledge/search",
+        headers={"Authorization": "Bearer test-secret-token-123"},
+        json={"query": "checkout timeout"},
+    )
+    assert r_no_org.status_code == 422
 
     # Valid token -> cited results matching KnowledgeSearchResponseSchema
     r_ok = client.post(
         "/internal/knowledge/search",
         headers={"Authorization": "Bearer test-secret-token-123"},
-        json={"query": "checkout upstream timeout rollback", "service": "checkout", "topK": 3},
+        json={
+            "orgId": "org-test",
+            "query": "checkout upstream timeout rollback",
+            "service": "checkout",
+            "topK": 3,
+        },
     )
     assert r_ok.status_code == 200
     body = r_ok.json()
@@ -72,7 +91,11 @@ def test_internal_knowledge_search_auth_and_response_contract(
     r_miss = client.post(
         "/internal/knowledge/search",
         headers={"Authorization": "Bearer test-secret-token-123"},
-        json={"query": "quantum banana volcano astrophysics", "topK": 3},
+        json={
+            "orgId": "org-test",
+            "query": "quantum banana volcano astrophysics",
+            "topK": 3,
+        },
     )
     assert r_miss.status_code == 200
     miss_body = r_miss.json()

@@ -1,4 +1,4 @@
-"""Qdrant vector store wrapper with hybrid dense + BM25 search and RRF reranking."""
+"""Multi-tenant Qdrant vector store with hybrid dense + BM25 search and RRF reranking."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ from typing import Any
 
 from qdrant_client import QdrantClient, models
 from rank_bm25 import BM25Okapi
+
+from app.guardrails.injection import detect_injection_signals, guard_rag_document
+from app.guardrails.redactor import redact_text
 
 from .chunking import KnowledgeChunk
 from .embed import Embedder, get_embedder
@@ -45,18 +48,28 @@ _STOPWORDS = frozenset(
 )
 
 
+def _require_org_id(org_id: str) -> str:
+    if not isinstance(org_id, str):
+        raise TypeError("org_id must be a non-empty string")
+    cleaned = org_id.strip()
+    if not cleaned:
+        raise ValueError("org_id is mandatory and cannot be blank")
+    return cleaned
+
+
 def _tokenize(text: str) -> list[str]:
     return [t for t in _TOKEN_RE.findall(text.lower()) if len(t) > 1 and t not in _STOPWORDS]
 
 
-def chunk_point_id(chunk_id: str) -> str:
-    """Deterministic UUIDv5 point ID derived from a chunk's real chunkId."""
-    return str(uuid.uuid5(_CHUNK_NAMESPACE, chunk_id))
+def chunk_point_id(chunk_id: str, *, org_id: str) -> str:
+    """Deterministic UUIDv5 point ID scoped by ``(org_id, chunk_id)`` to prevent collisions."""
+    clean_org = _require_org_id(org_id)
+    return str(uuid.uuid5(_CHUNK_NAMESPACE, f"{clean_org}::{chunk_id}"))
 
 
 @dataclass(frozen=True)
 class SearchResult:
-    """Ranked hybrid search hit backed by a real indexed chunk."""
+    """Ranked hybrid search hit backed by a real org-scoped indexed chunk."""
 
     chunk_id: str
     doc_id: str
@@ -71,10 +84,13 @@ class SearchResult:
     bm25_score: float
     rrf_score: float
     score: float
+    org_id: str = ""
+    suspicious: bool = False
+    injection_signals: tuple[str, ...] = ()
 
 
 class KnowledgeStore:
-    """Hybrid dense (Qdrant) + lexical (BM25) knowledge retrieval store."""
+    """Multi-tenant hybrid dense (Qdrant) + lexical (BM25) knowledge retrieval store."""
 
     def __init__(
         self,
@@ -111,50 +127,138 @@ class KnowledgeStore:
             ),
         )
 
-    def count(self) -> int:
+    def count(self, *, org_id: str | None = None) -> int:
         if not self.client.collection_exists(self.collection_name):
             return 0
-        res = self.client.count(collection_name=self.collection_name, exact=True)
+        count_filter = None
+        if org_id is not None:
+            clean_org = _require_org_id(org_id)
+            count_filter = models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="orgId",
+                        match=models.MatchValue(value=clean_org),
+                    )
+                ]
+            )
+        res = self.client.count(
+            collection_name=self.collection_name,
+            count_filter=count_filter,
+            exact=True,
+        )
         return int(res.count)
 
-    def upsert_chunks(self, chunks: Sequence[KnowledgeChunk]) -> int:
-        """Embed and idempotently upsert knowledge chunks into Qdrant."""
+    def upsert_chunks(
+        self,
+        chunks: Sequence[KnowledgeChunk],
+        *,
+        org_id: str,
+        custom_redaction_patterns: Sequence[str] = (),
+        block_poisoned: bool = False,
+    ) -> int:
+        """Redact secrets/PII, check poisoning, embed, and upsert chunks scoped by ``org_id``."""
+        clean_org = _require_org_id(org_id)
         if not chunks:
             return 0
         self.ensure_collection()
-        vectors = self.embedder.embed_documents([c.text for c in chunks])
+
+        accepted: list[tuple[KnowledgeChunk, str, str, str, tuple[str, ...]]] = []
+        for chunk in chunks:
+            redacted_text = redact_text(chunk.text, custom_redaction_patterns).text
+            redacted_title = redact_text(chunk.title, custom_redaction_patterns).text
+            redacted_heading = redact_text(chunk.heading, custom_redaction_patterns).text
+
+            check = guard_rag_document(
+                redacted_text,
+                source=chunk.chunk_id,
+                kind=chunk.kind,
+                block_high_risk=block_poisoned,
+                custom_redaction_patterns=custom_redaction_patterns,
+            )
+            if not check.allowed:
+                continue
+            signals = detect_injection_signals(redacted_text)
+            accepted.append((chunk, redacted_title, redacted_heading, redacted_text, signals))
+
+        if not accepted:
+            return 0
+
+        vectors = self.embedder.embed_documents([item[3] for item in accepted])
         points = [
             models.PointStruct(
-                id=chunk_point_id(chunk.chunk_id),
+                id=chunk_point_id(chunk.chunk_id, org_id=clean_org),
                 vector=vector,
                 payload={
+                    "orgId": clean_org,
                     "chunkId": chunk.chunk_id,
                     "docId": chunk.doc_id,
-                    "title": chunk.title,
-                    "heading": chunk.heading,
+                    "title": r_title,
+                    "heading": r_heading,
                     "headingPath": chunk.heading_path,
                     "kind": chunk.kind,
                     "sourcePath": chunk.source_path,
                     "services": chunk.services,
                     "tags": chunk.tags,
                     "checksum": chunk.checksum,
-                    "text": chunk.text,
+                    "text": r_text,
                     "chunkIndex": chunk.chunk_index,
                     "reference": chunk.reference,
+                    "suspicious": bool(signals),
+                    "injectionSignals": list(signals),
                 },
             )
-            for chunk, vector in zip(chunks, vectors, strict=True)
+            for (chunk, r_title, r_heading, r_text, signals), vector in zip(
+                accepted, vectors, strict=True
+            )
         ]
         self.client.upsert(collection_name=self.collection_name, points=points, wait=True)
         return len(points)
 
+    def delete_document(self, *, org_id: str, doc_id: str) -> int:
+        """Delete all vectors belonging strictly to ``(org_id, doc_id)``.
+
+        Never deletes vectors belonging to another organization even if ``doc_id`` matches.
+        """
+        clean_org = _require_org_id(org_id)
+        clean_doc = doc_id.strip()
+        if not clean_doc:
+            raise ValueError("doc_id is mandatory and cannot be blank")
+        if not self.client.collection_exists(self.collection_name):
+            return 0
+
+        doc_filter = models.Filter(
+            must=[
+                models.FieldCondition(key="orgId", match=models.MatchValue(value=clean_org)),
+                models.FieldCondition(key="docId", match=models.MatchValue(value=clean_doc)),
+            ]
+        )
+        before = int(
+            self.client.count(
+                collection_name=self.collection_name,
+                count_filter=doc_filter,
+                exact=True,
+            ).count
+        )
+        if before == 0:
+            return 0
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=models.FilterSelector(filter=doc_filter),
+            wait=True,
+        )
+        return before
+
     def _build_filter(
         self,
         *,
+        org_id: str,
         service: str | None = None,
         kind: str | None = None,
-    ) -> models.Filter | None:
-        conditions: list[models.Condition] = []
+    ) -> models.Filter:
+        clean_org = _require_org_id(org_id)
+        conditions: list[models.Condition] = [
+            models.FieldCondition(key="orgId", match=models.MatchValue(value=clean_org))
+        ]
         if service:
             conditions.append(
                 models.FieldCondition(key="services", match=models.MatchValue(value=service))
@@ -163,9 +267,9 @@ class KnowledgeStore:
             conditions.append(
                 models.FieldCondition(key="kind", match=models.MatchValue(value=kind))
             )
-        return models.Filter(must=conditions) if conditions else None
+        return models.Filter(must=conditions)
 
-    def _scroll_all(self, qfilter: models.Filter | None) -> list[dict[str, Any]]:
+    def _scroll_all(self, qfilter: models.Filter) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
         offset: Any = None
         while True:
@@ -189,26 +293,36 @@ class KnowledgeStore:
         self,
         query: str,
         *,
+        org_id: str,
         service: str | None = None,
         kind: str | None = None,
         top_k: int = 5,
         candidate_k: int = 25,
     ) -> list[SearchResult]:
-        """Run hybrid dense + BM25 search with RRF fusion and cross-signal reranking."""
+        """Run tenant-isolated hybrid dense + BM25 search with RRF fusion.
+
+        ``org_id`` is strictly mandatory; cross-org retrieval is impossible.
+        """
+        clean_org = _require_org_id(org_id)
         cleaned_query = query.strip()
         if not cleaned_query or top_k <= 0:
             return []
         if not self.client.collection_exists(self.collection_name):
             return []
 
-        qfilter = self._build_filter(service=service, kind=kind)
+        qfilter = self._build_filter(org_id=clean_org, service=service, kind=kind)
         corpus = self._scroll_all(qfilter)
         if not corpus:
             return []
 
+        # Defense-in-depth post-filter check against orgId leakage.
         by_chunk_id: dict[str, dict[str, Any]] = {
-            str(item["chunkId"]): item for item in corpus if "chunkId" in item
+            str(item["chunkId"]): item
+            for item in corpus
+            if "chunkId" in item and str(item.get("orgId", "")) == clean_org
         }
+        if not by_chunk_id:
+            return []
 
         # 1. Dense search via Qdrant
         query_vector = self.embedder.embed_query(cleaned_query)
@@ -223,13 +337,15 @@ class KnowledgeStore:
         dense_ranks: dict[str, int] = {}
         for rank, point in enumerate(dense_response.points, start=1):
             payload = point.payload or {}
+            if str(payload.get("orgId", "")) != clean_org:
+                continue
             cid = str(payload.get("chunkId", ""))
-            if not cid:
+            if not cid or cid not in by_chunk_id:
                 continue
             dense_scores[cid] = max(0.0, float(point.score))
             dense_ranks[cid] = rank
 
-        # 2. Lexical BM25 search over filtered candidates
+        # 2. Lexical BM25 search over org-filtered candidates
         query_tokens = _tokenize(cleaned_query)
         bm25_scores: dict[str, float] = {}
         bm25_ranks: dict[str, int] = {}
@@ -284,7 +400,6 @@ class KnowledgeStore:
             if cid in bm25_ranks:
                 rrf += 1.0 / (self.rrf_k + bm25_ranks[cid])
 
-            # Cross-signal token coverage on title/heading/text.
             doc_tokens = set(
                 _tokenize(
                     " ".join(
@@ -298,8 +413,6 @@ class KnowledgeStore:
                 )
             )
             coverage = (len(q_token_set & doc_tokens) / len(q_token_set)) if q_token_set else 0.0
-            # Weighted score bounded in [0, 1] reflecting REAL retrieval relevance:
-            # pure weak dense-only noise without lexical overlap stays low so no-hit fires cleanly.
             rrf_norm = rrf / max_possible_rrf if max_possible_rrf > 0 else 0.0
             combined = 0.45 * min(1.0, d_score) + 0.35 * b_norm + 0.20 * coverage
             if cid in dense_ranks and cid in bm25_ranks:
@@ -311,6 +424,7 @@ class KnowledgeStore:
                 combined = 0.0
             bounded = max(0.0, min(1.0, combined))
 
+            raw_signals = payload.get("injectionSignals") or []
             results.append(
                 SearchResult(
                     chunk_id=cid,
@@ -326,6 +440,9 @@ class KnowledgeStore:
                     bm25_score=b_raw,
                     rrf_score=rrf,
                     score=round(bounded, 4),
+                    org_id=clean_org,
+                    suspicious=bool(payload.get("suspicious", False)),
+                    injection_signals=tuple(str(s) for s in raw_signals),
                 )
             )
 
