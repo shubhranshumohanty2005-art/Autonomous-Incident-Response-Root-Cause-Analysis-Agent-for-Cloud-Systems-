@@ -29,11 +29,12 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     acceptDownloads: true,
     headless: true,
+    ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}),
   },
   projects: [
     {
       name: 'mock-auth',
-      testMatch: 'auth-otp.spec.ts',
+      testMatch: ['auth-otp.spec.ts', 'landing.spec.ts'],
       use: { baseURL: mockBaseURL },
     },
     {
@@ -46,10 +47,10 @@ export default defineConfig({
     ? undefined
     : [
         {
-          command: 'pnpm --filter @opspilot/web exec vite --port 5176 --strictPort --host 127.0.0.1',
+          command: 'pnpm --filter @opspilot/web exec vite build --outDir dist-e2e-api && pnpm --filter @opspilot/web exec vite preview --outDir dist-e2e-api --port 5176 --strictPort --host 127.0.0.1',
           url: apiBaseURL,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: 90_000,
           env: {
             VITE_USE_MOCKS: 'false',
             VITE_API_BASE_URL: 'http://localhost:4010/api/v1',
@@ -57,10 +58,10 @@ export default defineConfig({
           },
         },
         {
-          command: 'pnpm --filter @opspilot/web exec vite --port 5177 --strictPort --host 127.0.0.1',
+          command: 'pnpm --filter @opspilot/web exec vite build --outDir dist-e2e-mock && pnpm --filter @opspilot/web exec vite preview --outDir dist-e2e-mock --port 5177 --strictPort --host 127.0.0.1',
           url: mockBaseURL,
           reuseExistingServer: !process.env.CI,
-          timeout: 60_000,
+          timeout: 90_000,
           env: {
             VITE_USE_MOCKS: 'true',
           },

@@ -10,6 +10,8 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.graph import IncidentInvestigator
@@ -39,6 +41,26 @@ app = FastAPI(
         "LangGraph multi-agent service for OpsPilot."
     ),
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _scrubbed_validation_error_handler(
+    _request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """Return 422 validation errors WITHOUT echoing raw request input (prevents secret leaks)."""
+    sanitized_errors = [
+        {
+            "loc": list(err.get("loc", ())),
+            "msg": redact_text(str(err.get("msg", "Invalid input"))).text,
+            "type": str(err.get("type", "validation_error")),
+        }
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": sanitized_errors},
+    )
 
 
 class RedactRequest(BaseModel):

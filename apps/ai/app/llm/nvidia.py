@@ -37,7 +37,12 @@ class NvidiaAdapter(LlmProviderAdapter):
         self._base_url = (
             base_url or os.getenv("NVIDIA_BASE_URL") or DEFAULT_NVIDIA_BASE_URL
         ).rstrip("/")
-        self._model = model or os.getenv("NVIDIA_MODEL") or DEFAULT_NVIDIA_MODEL
+        self._model = (
+            model
+            or os.getenv("NVIDIA_MODEL")
+            or os.getenv("LLM_MODEL_SYNTHESIZER")
+            or DEFAULT_NVIDIA_MODEL
+        )
         self._client = client
 
     @property
@@ -59,7 +64,8 @@ class NvidiaAdapter(LlmProviderAdapter):
                 retryable=False,
             )
 
-        model = request.model or self._model
+        role_model = os.getenv(f"LLM_MODEL_{request.role_name.upper()}")
+        model = request.model or role_model or self._model
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],

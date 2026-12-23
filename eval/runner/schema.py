@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-VALID_SPLITS = {"tune", "test"}
+VALID_SPLITS = {"tune", "test", "hard_holdout"}
 VALID_CATEGORIES = {
     "core_fault",
     "normal_control",
@@ -197,8 +197,8 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
 
 
 def load_scenarios(scenarios_root: Path, split: str = "all") -> tuple[list[dict[str, Any]], list[str]]:
-    """Load and validate scenarios from tune/, test/, or both."""
-    target_splits = ["tune", "test"] if split == "all" else [split]
+    """Load and validate scenarios from tune/, test/, hard_holdout/, or all."""
+    target_splits = ["tune", "test", "hard_holdout"] if split == "all" else [split]
     scenarios: list[dict[str, Any]] = []
     all_errors: list[str] = []
     seen_ids: set[str] = set()

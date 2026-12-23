@@ -1,56 +1,67 @@
 # OpsPilot — Autonomous Incident Response & Root-Cause Analysis Agent
 
-OpsPilot watches logs, metrics, traces, and deployments across microservices. When an incident occurs it correlates alerts, launches parallel specialist AI agents, ranks probable root causes with verifiable evidence citations, proposes allow-listed safe remediations behind human approval, verifies recovery, and drafts a blameless postmortem.
+OpsPilot is a multi-tenant AI incident response platform that watches microservice logs, metrics, traces, and deployments. When something breaks it correlates alerts into one incident, runs parallel specialist agents (LangGraph), ranks probable root causes with verifiable evidence citations, proposes allow-listed remediations behind human approval + fresh RFC 6238 TOTP (`apps/executor` isolated boundary), verifies recovery from metrics, and drafts a blameless postmortem.
 
-> **Project Status:** **Wave 0 (Foundation & Contracts) complete.** Ready for parallel Wave 1 build (`apps/web`, `apps/api`, `apps/ai`, `demo` + `infra`).
+## One-Click Start on Windows (`run.bat`)
+
+No WSL, `make`, or bash required — safe for folder paths containing spaces and `&`.
+
+```bat
+run.bat          :: core (default, lightest: Mongo, Redis, Qdrant, Web UI)
+run.bat demo     :: core + 4 OTel demo services + loadgen + [SEED] preview
+run.bat full     :: core + observability (OTel, Prom, Alertmgr, Loki, Tempo, Grafana) + demo
+run.bat stop     :: stop everything cleanly (or double-click stop.bat)
+```
+
+On a fresh clone without `.env`, `run.bat` copies `.env.example` to `.env`, lists the variables to fill in, and exits without overwriting any existing `.env` or printing secrets.
 
 ## Architecture & Repository Layout
 
 ```text
 opspilot/
   apps/
-    web/          React + Vite + Tailwind v4 control-room UI (Agent A)
-    api/          Node.js + Express 5 + Mongoose + BullMQ + Socket.IO (Agent B)
-    ai/           Python 3.11 + FastAPI + Pydantic + LangGraph + ML + RAG (Agent C)
+    web/          React 19 + Vite + Tailwind v4 control-room UI (CSP, SafeMarkdown, dark/light)
+    api/          Express 5 + Mongoose 9 + BullMQ 6 + Socket.IO (orgId, OTP, TOTP, hash-chain audit)
+    executor/     Isolated allow-listed remediation executor (ONLY component calling /_control/*)
+    ai/           Python 3.11 + FastAPI + LangGraph + ML + RAG (Ollama / Groq / NVIDIA / recorded)
   packages/
-    shared/       Canonical Zod v4 schemas, Socket.IO contracts, JSON Schema export, mock server
-  demo/           4 instrumented demo services, loadgen, chaos scenarios (Agent D)
-  infra/          Compose configs, OTel, Prometheus, Alertmanager, Loki, Tempo, Grafana (Agent D)
-  knowledge/      Runbooks & postmortems for RAG (Agent C)
-  eval/           20+ labelled replay scenarios & runner (Agent D)
-  scripts/        Seed, knowledge ingest, model training, dev.ps1 helper
-  docs/           Architecture, OpenAPI 3.1 spec, security, coordination, status, demo
+    shared/       Zod v4 schemas, Socket.IO contracts, PII redactor, action/audit hash helpers
+  demo/           4 OTel-instrumented microservices (gateway, catalog, checkout, payment) + chaos scripts
+  infra/          Compose profiles, OTel, Prometheus, Alertmanager, Loki, Tempo, Grafana, Toxiproxy
+  knowledge/      Curated runbooks & postmortem references for RAG
+  eval/           40 replay scenarios (10 tune, 22 test, 8 hard_holdout) & evaluation runner
+  scripts/        run-launcher.ps1, dev.ps1, seed.ts, ingest_knowledge.py, train_models.py, list_models.py
+  docs/           SPEC, DATA-MODEL, THREAT-MODEL, PLAN, OPERATIONS, RELEASE-CHECKLIST, security-review
 ```
 
-## Quickstart (Wave 0)
+## Key Features & Security Controls
+- **Multi-Tenant `orgId` Isolation:** Every DB query, Redis key, BullMQ job, Socket.IO room, and Qdrant vector search is scoped by `orgId` derived strictly from the verified session or hashed API key.
+- **Auth & MFA:** Firebase Google Sign-In + HMAC Email OTP (5m TTL, single-use, 5 attempts → 15m lock, 60s resend cooldown, 5/hr) **plus** RFC 6238 TOTP (AES-256-GCM encrypted at rest, replay prevention, 10 hashed single-use recovery codes) and rotating refresh-token families.
+- **Safe Remediation (`apps/executor`):** Allow-listed actions only (`restart`, `rollback`, `scale`, `feature_flag`), dry-run default, 5-min expiry, SHA-256 `actionHash` binding, separation of duties (`requester !== approver` when `ENFORCE_FOUR_EYES=true`), fresh TOTP, per-org kill switch, post-action Prometheus recovery check.
+- **Privacy & Guardrails:** Deterministic secret/PII redaction shared between TypeScript and Python (`packages/shared/fixtures/redactor-cases.json`), `allowCloudLlm` opt-in (local Ollama default option), prompt-injection framing, FastAPI 422 secret scrubbing, strict CSP, and sanitized Markdown.
+- **Tamper-Evident Audit:** Append-only `AuditLog` with SHA-256 hash chaining (`prevHash -> entryHash`) and `GET /api/v1/audit/verify`.
+
+## Manual Verification Commands
 
 ```powershell
-# 1. Copy env template (never commit real secrets!)
-cp .env.example .env
-
-# 2. Install dependencies & Python 3.11 venv (Windows PowerShell)
-.\scripts\dev.ps1 -Task setup
-
-# 3. Run lint, typecheck (includes Dockerized mypy on Windows), and contract tests
+# Node checks (portable pnpm detection)
 .\scripts\dev.ps1 -Task lint
 .\scripts\dev.ps1 -Task typecheck
 .\scripts\dev.ps1 -Task test
 
-# 4. Start the contract mock server on http://localhost:4010
-.\scripts\dev.ps1 -Task mock
-```
+# Python AI & eval checks
+apps\ai\.venv\Scripts\python.exe -m ruff check apps/ai eval/runner/
+apps\ai\.venv\Scripts\python.exe -m pytest apps/ai/tests -v
+apps\ai\.venv\Scripts\python.exe eval/runner/run_eval.py --split hard_holdout
 
-> **Windows note:** `scripts/dev.ps1` dynamically locates a working `pnpm` (preferring `npm config get prefix` before falling back to `PATH`) and runs `mypy` inside `python:3.11-slim` Docker if available so Windows Smart App Control DLL policies do not block strict Python type checking.
+# Playwright E2E
+npx --yes @playwright/test test --config=apps/web/tests/e2e/playwright.config.ts
 ```
 
 ## Key Docs
 - [OpenAPI 3.1 Spec](docs/api/openapi.yaml)
-- [Architecture](docs/architecture/README.md) & [MongoDB Indexes / TTL](docs/architecture/mongodb-indexes.md)
-- [Security Design](docs/security/README.md)
-- [Agent Coordination Protocol](docs/coordination.md)
-- [Live Status Board](docs/status.md)
+- [Specification](docs/SPEC.md) · [Data Model](docs/DATA-MODEL.md) · [Threat Model](docs/THREAT-MODEL.md)
+- [Security Review](docs/security-review.md) · [Release Checklist](docs/RELEASE-CHECKLIST.md) · [Operations](docs/OPERATIONS.md)
+- [Eval Baseline Reports](eval/reports/)
 
-## Security & Free-Tier Guarantees
-- **Authentication:** Google Sign-In (Firebase Auth) + email OTP via Gmail SMTP / App Password (no paid SMS / Blaze plan).
-- **LLM Keys:** Groq & NVIDIA NIM keys stay strictly inside `apps/ai` and never reach the browser. Recorded-response mode enables offline tests and CI.
-- **No Fake Metrics:** Mock fixtures live strictly in `@opspilot/shared/fixtures` and the mock server and are explicitly labelled `[MOCK]`. Evaluation scores will be measured from real scenario runs in Wave 2/3.
+> **Honest Status:** Do not call OpsPilot "production-ready" until an independent security review and an advise-only pilot complete cleanly (see [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md)).

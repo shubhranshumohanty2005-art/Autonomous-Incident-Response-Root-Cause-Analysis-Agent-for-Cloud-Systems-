@@ -8,7 +8,18 @@ import { Button, Card, CardContent } from '@/components/ui';
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
+  const isInitialized = useAuthStore((s) => s.isInitialized);
   const location = useLocation();
+
+  if (!isInitialized) {
+    return (
+      <div className="min-h-screen bg-canvas text-fg flex items-center justify-center p-6">
+        <div className="text-sm text-fg-muted animate-pulse" role="status">
+          Restoring session…
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -25,7 +36,18 @@ export function RoleGuard({
   children: ReactNode;
 }) {
   const user = useAuthStore((s) => s.user);
+  const isInitialized = useAuthStore((s) => s.isInitialized);
   const location = useLocation();
+
+  if (!isInitialized) {
+    return (
+      <div className="min-h-screen bg-canvas text-fg flex items-center justify-center p-6">
+        <div className="text-sm text-fg-muted animate-pulse" role="status">
+          Verifying access…
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -47,7 +69,7 @@ export function RoleGuard({
                 <span className="font-mono font-semibold text-accent">{user.role}</span>.
               </p>
             </div>
-            <Link to="/">
+            <Link to="/dashboard">
               <Button variant="secondary" size="sm">
                 Return to Overview
               </Button>

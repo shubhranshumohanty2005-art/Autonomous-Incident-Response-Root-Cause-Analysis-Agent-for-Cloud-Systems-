@@ -19,7 +19,7 @@ export function LoginPage() {
   const addToast = useUiStore((s) => s.addToast);
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
+  const redirectTo = (location.state as { from?: string } | null)?.from ?? '/dashboard';
 
   const handleSessionResponse = (res: Awaited<ReturnType<typeof apiClient.createSession>>) => {
     if (res.status === 'authenticated' && res.user && res.csrfToken) {

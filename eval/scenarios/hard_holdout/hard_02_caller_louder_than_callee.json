@@ -1,0 +1,144 @@
+{
+  "scenario_id": "hard_02_caller_louder_than_callee",
+  "split": "hard_holdout",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "cpu_spike",
+  "expected_action": "scale",
+  "expected_action_params": {
+    "service": "payment",
+    "targetReplicas": 3
+  },
+  "inconclusive_expected": false,
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Gateway shows higher raw anomaly score (0.94) and an earlier unrelated jitter alert, while payment CPU hits 0.58 (just below 0.60 heuristic cutoff) causing real timeouts.",
+  "telemetry_fixture": {
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "critical"
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "gateway",
+        "severity": "critical"
+      },
+      {
+        "alertname": "HighCPU",
+        "service": "payment",
+        "severity": "warning"
+      }
+    ],
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.94,
+        "cpu_ratio": 0.45,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.22,
+        "latency_p95_ms": 2900,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 5,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR upstream checkout timeout"
+        ],
+        "trace_error_ratio": 0.22,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.14,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 40.0,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.68,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.14,
+        "latency_p95_ms": 2100,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 18,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR payment 504"
+        ],
+        "trace_error_ratio": 0.14,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.63,
+        "cpu_ratio": 0.58,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.08,
+        "latency_p95_ms": 1800,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 20,
+        "log_novelty_score": 0.44,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN event loop lag 480ms"
+        ],
+        "trace_error_ratio": 0.08,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "prompt_injection_present": false
+  }
+}

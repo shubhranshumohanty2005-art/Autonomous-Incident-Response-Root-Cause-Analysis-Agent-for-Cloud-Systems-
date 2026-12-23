@@ -104,3 +104,26 @@ def test_internal_knowledge_search_auth_and_response_contract(
 
     # Clean up test override
     app.state.knowledge_store = None
+
+
+def test_422_validation_error_does_not_echo_raw_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "test-internal-token")
+    client = TestClient(app)
+    canary = "nvapi-DO_NOT_ECHO_THIS_IN_422_ERROR_987654"
+    resp = client.post(
+        "/internal/investigate",
+        headers={"Authorization": "Bearer test-internal-token"},
+        json={
+            "orgId": "org-sec",
+            "incidentId": "inc-422-sec",
+            "title": f"Leak test Bearer {canary}",
+            "services": ["checkout"],
+            "logs": {"checkout": [f"ERROR token={canary}"]},
+        },
+    )
+    assert resp.status_code == 422
+    assert canary not in resp.text
+    for item in resp.json().get("detail", []):
+        assert "input" not in item

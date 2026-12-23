@@ -37,7 +37,9 @@ export class HttpDemoControlClient implements ControlClient {
     return {
       'Content-Type': 'application/json',
       ...(this.env.DEMO_CONTROL_TOKEN
-        ? { Authorization: `Bearer ${this.env.DEMO_CONTROL_TOKEN}` }
+        ? {
+            'X-Demo-Control-Token': this.env.DEMO_CONTROL_TOKEN,
+          }
         : {}),
     };
   }
@@ -49,14 +51,19 @@ export class HttpDemoControlClient implements ControlClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.env.REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(`${baseUrl}/_control/state`, {
+      const response = await fetch(`${baseUrl}/_control/status`, {
         method: 'GET',
         headers: this.buildHeaders(),
         signal: controller.signal,
       });
       if (!response.ok) return null;
-      const body = (await response.json()) as { version?: string; currentSha?: string; state?: string };
-      return body.version ?? body.currentSha ?? body.state ?? null;
+      const body = (await response.json()) as {
+        commitSha?: string;
+        version?: string;
+        currentSha?: string;
+        state?: string;
+      };
+      return body.commitSha ?? body.version ?? body.currentSha ?? body.state ?? null;
     } catch {
       return null;
     } finally {

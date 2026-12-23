@@ -1,0 +1,128 @@
+{
+  "scenario_id": "hard_04_borderline_noisy_normal",
+  "split": "hard_holdout",
+  "category": "normal_control",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": null,
+  "culprit_services": [],
+  "root_cause_type": "healthy",
+  "expected_action": "none",
+  "expected_action_params": {},
+  "inconclusive_expected": false,
+  "raw_alert_count": 2,
+  "grouped_expected_incidents": 0,
+  "notes": "Traffic burst caused brief 0.41 anomaly blip and 2 flapping alerts that self-resolved with zero real incident.",
+  "telemetry_fixture": {
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "info"
+      },
+      {
+        "alertname": "HighCPU",
+        "service": "catalog",
+        "severity": "info"
+      }
+    ],
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.41,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.008,
+        "latency_p95_ms": 210,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 5,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.38,
+        "cpu_ratio": 0.42,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 120,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 6,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.15,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 40.0,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.12,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 40.0,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "prompt_injection_present": false
+  }
+}

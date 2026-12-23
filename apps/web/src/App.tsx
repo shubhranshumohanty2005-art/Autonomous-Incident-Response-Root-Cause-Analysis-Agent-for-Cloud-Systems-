@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
@@ -21,6 +21,8 @@ import { KnowledgePage } from '@/pages/KnowledgePage';
 import { EvaluationPage } from '@/pages/EvaluationPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+
+const LandingPage = lazy(() => import('@/features/landing/LandingPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -67,33 +69,46 @@ function SessionBootstrap({ children }: { children: React.ReactNode }) {
 export function AppRoutes() {
   return (
     <Routes>
+      <Route
+        path="/"
+        element={
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-canvas text-fg flex items-center justify-center text-sm text-fg-muted">
+                Loading OpsPilot…
+              </div>
+            }
+          >
+            <LandingPage />
+          </Suspense>
+        }
+      />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/otp" element={<OtpVerifyPage />} />
       <Route
-        path="/"
         element={
           <AuthGuard>
             <AppShell />
           </AuthGuard>
         }
       >
-        <Route index element={<OverviewPage />} />
-        <Route path="incidents" element={<IncidentsPage />} />
-        <Route path="incidents/:id" element={<IncidentDetailPage />} />
-        <Route path="topology" element={<TopologyPage />} />
+        <Route path="/dashboard" element={<OverviewPage />} />
+        <Route path="/incidents" element={<IncidentsPage />} />
+        <Route path="/incidents/:id" element={<IncidentDetailPage />} />
+        <Route path="/topology" element={<TopologyPage />} />
         <Route
-          path="approvals"
+          path="/approvals"
           element={
             <RoleGuard requiredRole="responder">
               <ApprovalsPage />
             </RoleGuard>
           }
         />
-        <Route path="chat" element={<ChatPage />} />
-        <Route path="postmortems" element={<PostmortemsPage />} />
-        <Route path="knowledge" element={<KnowledgePage />} />
-        <Route path="evaluation" element={<EvaluationPage />} />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/postmortems" element={<PostmortemsPage />} />
+        <Route path="/knowledge" element={<KnowledgePage />} />
+        <Route path="/evaluation" element={<EvaluationPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

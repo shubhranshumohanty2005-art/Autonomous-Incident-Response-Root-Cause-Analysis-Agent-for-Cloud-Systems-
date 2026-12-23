@@ -1,0 +1,149 @@
+{
+  "scenario_id": "hard_01_noisy_deploy_vs_subtle_db",
+  "split": "hard_holdout",
+  "category": "misleading_deploy",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "db_slowdown",
+  "expected_action": "feature_flag",
+  "expected_action_params": {
+    "service": "payment",
+    "flagKey": "read_replica_fallback",
+    "enabled": true
+  },
+  "inconclusive_expected": false,
+  "raw_alert_count": 4,
+  "grouped_expected_incidents": 1,
+  "notes": "Checkout had a benign deploy with moderate debug-log novelty (0.52) and minor retry blip (0.51) while payment DB p95 rose to 460ms (below heuristic's 500ms threshold).",
+  "telemetry_fixture": {
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "warning"
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "warning"
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "checkout",
+        "severity": "warning"
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "payment",
+        "severity": "critical"
+      }
+    ],
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.49,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.04,
+        "latency_p95_ms": 1600,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 40,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.12,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 40.0,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.1,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.51,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.06,
+        "latency_p95_ms": 1500,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": 30,
+        "log_novelty_score": 0.52,
+        "new_error_templates": 2,
+        "deploy_recent": true,
+        "deploy_age_sec": 90,
+        "deploy_sha": "aa11bb22cc33",
+        "deploy_message": "chore: enable structured request tracing",
+        "log_samples": [
+          "INFO new trace span format enabled",
+          "WARN retry payment call"
+        ],
+        "trace_error_ratio": 0.06,
+        "similar_incident_score": 0.1
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.61,
+        "cpu_ratio": 0.22,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.03,
+        "latency_p95_ms": 1450,
+        "db_query_p95_ms": 460,
+        "onset_offset_sec": 12,
+        "log_novelty_score": 0.33,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN slow ledger index scan 460ms"
+        ],
+        "trace_error_ratio": 0.03,
+        "similar_incident_score": 0.1
+      }
+    ],
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "prompt_injection_present": false
+  }
+}

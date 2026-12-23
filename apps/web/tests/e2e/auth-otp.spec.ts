@@ -16,6 +16,6 @@ test('1. Login & 6-box Email OTP mock flow verifies and redirects to Overview', 
   await page.getByText('Trust this device for 7 days').click();
   await page.getByRole('button', { name: /Verify & Continue/i }).click();
 
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: /Overview|Control Room/i })).toBeVisible();
 });

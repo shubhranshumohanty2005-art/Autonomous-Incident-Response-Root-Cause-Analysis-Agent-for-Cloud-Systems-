@@ -37,7 +37,12 @@ class GroqAdapter(LlmProviderAdapter):
         self._base_url = (base_url or os.getenv("GROQ_BASE_URL") or DEFAULT_GROQ_BASE_URL).rstrip(
             "/"
         )
-        self._model = model or os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL
+        self._model = (
+            model
+            or os.getenv("GROQ_MODEL")
+            or os.getenv("LLM_MODEL_PLANNER")
+            or DEFAULT_GROQ_MODEL
+        )
         self._client = client
 
     @property
@@ -59,7 +64,8 @@ class GroqAdapter(LlmProviderAdapter):
                 retryable=False,
             )
 
-        model = request.model or self._model
+        role_model = os.getenv(f"LLM_MODEL_{request.role_name.upper()}")
+        model = request.model or role_model or self._model
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],

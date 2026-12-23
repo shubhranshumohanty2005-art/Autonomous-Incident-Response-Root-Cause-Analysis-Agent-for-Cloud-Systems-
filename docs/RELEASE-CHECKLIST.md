@@ -7,15 +7,16 @@
 > 2. An **independent security review / penetration test** has verified tenant isolation, auth/MFA flows, prompt-injection defenses, executor boundaries, and secret handling.
 
 ## A. Pre-Demo Gate (Local / Hackathon / Stakeholder Demo)
-- [ ] Clean git status; zero `.env` or secret files tracked (`git status`, secret scan clean).
-- [ ] `docker compose --profile core --profile observability --profile demo config --quiet` exits `0`.
-- [ ] `eval/` is confirmed **NOT** mounted into `apps/ai` or any runtime container.
-- [ ] All 32 eval scenarios pass schema validation (`python eval/runner/run_eval.py --split all --validate-only`).
-- [ ] Baseline eval report (`eval/reports/wave2_baseline_report.md`) matches latest git SHA and makes zero fabricated claims.
-- [ ] Chaos scripts require `OPSPILOT_DEMO_ONLY=1` and auto-revert after `MAX_CHAOS_SECONDS=300`.
-- [ ] Web, API, Executor, and AI unit tests + lint + typecheck + build pass.
-- [ ] Mock banners (`[MOCK]`) clearly appear wherever fixture data is displayed.
-- [ ] Playwright E2E suite passes (login/OTP, incident detail, XSS non-execution, viewer guard, approval modal, postmortem export).
+- [x] Clean git status; zero `.env` or secret files tracked (`0/10` exact `.env` leak check across git history).
+- [x] `docker compose --profile core --profile observability --profile demo --profile toxiproxy --profile ollama config --quiet` exits `0`.
+- [x] `eval/` is confirmed **NOT** mounted into `apps/ai` or any runtime container.
+- [x] All 40 eval scenarios (10 `tune`, 22 `test`, 8 `hard_holdout`) pass schema validation (`run_eval.py --split all --validate-only`).
+- [x] Verified eval reports under `eval/reports/` match current git SHA; invalid 0-token pre-fix runs explicitly marked `INVALID — DO NOT QUOTE`; real-token live LLM `hard_holdout` run recorded (`24,745` tokens).
+- [x] Chaos scripts require `OPSPILOT_DEMO_ONLY=1` and auto-revert after `MAX_CHAOS_SECONDS=300`.
+- [x] Web (`43/43`), API (`45/45`), Executor (`8/8`), Shared (`16/16`), and AI (`64/64`) tests + lint + typecheck + build pass (`176/176` unit/integration + `7/7` Playwright E2E).
+- [x] Mock banners (`[MOCK]`) clearly appear wherever fixture data is displayed.
+- [x] Playwright E2E suite passes `7/7` in headless Chrome under strict `script-src 'self'` CSP (landing page dark/light desktop & mobile, login/OTP, incident detail, XSS non-execution, viewer guard, approval modal, postmortem export).
+- [x] `run.bat` and `stop.bat` tested from a fresh clone in a path with spaces and `&` (`D:\OpsPilot Fresh & Test`).
 
 ## B. Advise-Only Staging Pilot Gate
 - [ ] Live `NODE_ENV=production` configured; confirm `OTP_EMAIL_TRANSPORT=smtp` (console transport rejected at startup).

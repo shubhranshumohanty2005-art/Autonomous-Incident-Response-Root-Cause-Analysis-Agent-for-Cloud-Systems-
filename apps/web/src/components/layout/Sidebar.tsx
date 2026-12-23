@@ -20,7 +20,7 @@ import { useActionsQuery } from '@/api/queries';
 import { cn } from '@/lib/cn';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
   { to: '/topology', label: 'Topology', icon: Network },
   { to: '/approvals', label: 'Approvals', icon: ShieldCheck, showBadge: true },

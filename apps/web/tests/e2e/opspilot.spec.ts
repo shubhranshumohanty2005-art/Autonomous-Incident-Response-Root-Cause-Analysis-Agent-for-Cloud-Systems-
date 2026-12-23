@@ -314,7 +314,7 @@ test('2. Incident detail displays evidence, hypotheses, score breakdown, and unt
   await expect(page.getByText('Critic: supported')).toBeVisible();
   await expect(page.getByText('Score Breakdown (%)')).toBeVisible();
   await expect(page.getByText('Untrusted External Data')).toBeVisible();
-  await expect(page.getByText('ev-e2e-log-01')).toBeVisible();
+  await expect(page.getByText('ev-e2e-log-01', { exact: true })).toBeVisible();
 });
 
 test('3. XSS script-injection payload in log evidence does NOT execute', async ({ page }) => {
@@ -341,7 +341,7 @@ test('4. Viewer role cannot access Approvals queue or approve actions on inciden
 });
 
 test('5. Approval modal displays target service, versions, dry-run diff, and rollback plan', async ({ page }) => {
-  await mockApi(page, { role: 'operator', authenticated: true });
+  await mockApi(page, { role: 'approver', authenticated: true });
   await page.goto('/approvals');
 
   await expect(page.getByRole('heading', { name: 'Approvals Queue' })).toBeVisible();
@@ -349,10 +349,10 @@ test('5. Approval modal displays target service, versions, dry-run diff, and rol
 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Confirm Remediation Approval')).toBeVisible();
+  await expect(dialog.getByText('Confirm Action-Bound Approval')).toBeVisible();
   await expect(dialog.getByText('checkout')).toBeVisible();
-  await expect(dialog.getByText('v1.4.2-bad')).toBeVisible();
-  await expect(dialog.getByText('v1.4.1')).toBeVisible();
+  await expect(dialog.getByText('v1.4.2-bad').first()).toBeVisible();
+  await expect(dialog.getByText('v1.4.1').first()).toBeVisible();
   await expect(dialog.getByText('Re-apply v1.4.2-bad (9f8e7d6c5b4a) via executor', { exact: false })).toBeVisible();
 });
 

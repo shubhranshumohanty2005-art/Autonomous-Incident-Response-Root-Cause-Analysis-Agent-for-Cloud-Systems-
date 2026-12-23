@@ -47,7 +47,7 @@ export function CommandPalette() {
         hint: 'G O',
         keywords: 'home health kpi dashboard',
         icon: LayoutDashboard,
-        run: () => navigate('/'),
+        run: () => navigate('/dashboard'),
       },
       {
         id: 'nav-incidents',
