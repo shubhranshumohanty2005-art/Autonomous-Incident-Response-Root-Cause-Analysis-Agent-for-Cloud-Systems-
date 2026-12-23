@@ -1,0 +1,28 @@
+{
+  "scenario_id": "cpu_spike",
+  "culprit_service": "catalog",
+  "root_cause": "Sustained CPU saturation worker loop on catalog service consuming ~0.8 CPU cores.",
+  "expected_action": {
+    "type": "scale",
+    "params": {
+      "service": "catalog",
+      "targetReplicas": 3
+    },
+    "alternatives": [
+      {
+        "type": "restart",
+        "params": {
+          "service": "catalog",
+          "reason": "Clear CPU saturation loop on catalog"
+        }
+      }
+    ]
+  },
+  "expected_signals": {
+    "alerts": ["HighCPU"],
+    "metrics": ["process_cpu_seconds_total{service=\"catalog\"}", "demo_cpu_seconds_total"],
+    "logs": ["chaos_started", "cpu_spike enabled"],
+    "traces": ["GET /products"]
+  },
+  "onset_notes": "Worker thread spins at ~80% duty cycle so /health/live stays up while process_cpu_seconds_total rate crosses 0.35 cores within ~30s and HighCPU fires after 20s for-clause."
+}

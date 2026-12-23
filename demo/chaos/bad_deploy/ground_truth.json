@@ -1,0 +1,34 @@
+{
+  "scenario_id": "bad_deploy",
+  "culprit_service": "checkout",
+  "root_cause": "Deploy 9f8e7d6c5b4a (v1.4.2-bad) lowered checkout's upstream payment HTTP timeout to 50ms while payment authorization takes 75-120ms, causing cascading 504 timeouts on checkout and gateway.",
+  "expected_action": {
+    "type": "rollback",
+    "params": {
+      "service": "checkout",
+      "targetSha": "1a2b3c4d5e6f",
+      "currentSha": "9f8e7d6c5b4a"
+    },
+    "alternatives": [
+      {
+        "type": "feature_flag",
+        "params": {
+          "service": "checkout",
+          "flagKey": "strict_payment_timeout",
+          "enabled": false
+        }
+      }
+    ]
+  },
+  "expected_signals": {
+    "alerts": ["UpstreamTimeoutSpike", "HighErrorRate"],
+    "metrics": [
+      "demo_upstream_timeouts_total{service=\"checkout\",upstream=\"payment\"}",
+      "http_requests_total{service=\"checkout\",status=\"504\"}",
+      "demo_service_info{service=\"checkout\",commit_sha=\"9f8e7d6c5b4a\"}"
+    ],
+    "logs": ["deploy_activated", "upstream_timeout", "upstream timeout calling payment"],
+    "traces": ["POST /checkout", "POST /orders", "HTTP POST payment"]
+  },
+  "onset_notes": "Immediately flips checkout commitSha from 1a2b3c4d5e6f to 9f8e7d6c5b4a and version to v1.4.2-bad. Loadgen traffic hits /checkout and deterministically triggers 504 timeouts within seconds; alerts fire after 20s for-clause."
+}
