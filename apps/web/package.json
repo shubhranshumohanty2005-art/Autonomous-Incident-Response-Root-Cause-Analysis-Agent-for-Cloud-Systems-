@@ -5,11 +5,41 @@
   "type": "module",
   "description": "OpsPilot React control-room web dashboard (Wave 1 Agent A scope)",
   "scripts": {
-    "typecheck": "echo \"@opspilot/web Wave 0 skeleton — Agent A builds app in Wave 1\"",
-    "build": "echo \"@opspilot/web Wave 0 skeleton — Agent A builds app in Wave 1\"",
-    "test": "echo \"@opspilot/web Wave 0 skeleton — Agent A adds tests in Wave 1\""
+    "dev": "vite --port 5174",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "vite build",
+    "preview": "vite preview --port 5174",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
-    "@opspilot/shared": "workspace:*"
+    "@opspilot/shared": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
+    "@xyflow/react": "^12.12.1",
+    "clsx": "^2.1.1",
+    "firebase": "^11.10.0",
+    "framer-motion": "^12.43.0",
+    "lucide-react": "^0.500.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "recharts": "^2.15.4",
+    "socket.io-client": "^4.8.4",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "6.0.3",
+    "vite": "^6.4.6",
+    "vitest": "5.1.2"
   }
 }
