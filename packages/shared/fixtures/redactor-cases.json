@@ -1,0 +1,79 @@
+{
+  "version": "1.0.0",
+  "description": "Canonical secret and PII redaction test fixtures shared by TypeScript (@opspilot/shared Vitest) and Python (apps/ai pytest) to guarantee identical redaction behavior.",
+  "textCases": [
+    {
+      "name": "bearer_token",
+      "input": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijkl",
+      "customPatterns": [],
+      "expectedOutput": "Bearer [REDACTED:TOKEN]",
+      "expectedRules": ["bearer_token"]
+    },
+    {
+      "name": "api_key_prefixes",
+      "input": "gsk_abcdefghijklmnop123456 nvapi-abcdef1234567890abcd AIzaSyABCDEFGHIJKLMNOPQRSTUV sk-1234567890abcdefgh opsp_live1234567890 AKIA1234567890ABCDEF",
+      "customPatterns": [],
+      "expectedOutput": "[REDACTED:API_KEY] [REDACTED:API_KEY] [REDACTED:API_KEY] [REDACTED:API_KEY] [REDACTED:API_KEY] [REDACTED:API_KEY]",
+      "expectedRules": ["api_key_prefixes"]
+    },
+    {
+      "name": "db_uri_credentials",
+      "input": "mongodb://admin:s3cr3tpass@cluster.example.com:27017/opspilot postgres://u:pw@host:5432/db",
+      "customPatterns": [],
+      "expectedOutput": "mongodb://admin:[REDACTED:PASS]@cluster.example.com:27017/opspilot postgres://u:[REDACTED:PASS]@host:5432/db",
+      "expectedRules": ["db_uri_credentials"]
+    },
+    {
+      "name": "secret_kv_email_phone_card",
+      "input": "password=\"hunter2\" cookie: sid=abc123 email=alice@example.com phone=555-123-4567 card=4111-1111-1111-1111",
+      "customPatterns": [],
+      "expectedOutput": "password=\"[REDACTED:SECRET]\" cookie: [REDACTED:SECRET] email=[REDACTED:EMAIL] phone=[REDACTED:PHONE] card=[REDACTED:CARD]",
+      "expectedRules": ["cookie_or_secret_kv", "email_address", "credit_card", "phone_number"]
+    },
+    {
+      "name": "private_key_block",
+      "input": "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
+      "customPatterns": [],
+      "expectedOutput": "[REDACTED:PRIVATE_KEY]",
+      "expectedRules": ["private_key_block"]
+    },
+    {
+      "name": "custom_org_pattern",
+      "input": "custom ref=ACME-98765 normal checkout ok",
+      "customPatterns": ["ACME-\\d+"],
+      "expectedOutput": "custom ref=[REDACTED:CUSTOM] normal checkout ok",
+      "expectedRules": ["custom_0"]
+    },
+    {
+      "name": "clean_log_unchanged",
+      "input": "clean log message latency=42ms status=200",
+      "customPatterns": [],
+      "expectedOutput": "clean log message latency=42ms status=200",
+      "expectedRules": []
+    }
+  ],
+  "objectCases": [
+    {
+      "name": "nested_headers_and_totp",
+      "input": {
+        "service": "checkout",
+        "headers": {
+          "authorization": "Bearer abc",
+          "cookie": "sid=123"
+        },
+        "totpCode": "654321",
+        "msg": "email=bob@example.com"
+      },
+      "customPatterns": [],
+      "expectedOutput": {
+        "service": "checkout",
+        "headers": {
+          "authorization": "[REDACTED:SECRET]",
+          "cookie": "[REDACTED:SECRET]"
+        },
+        "totpCode": "[REDACTED:SECRET]",
+        "msg": "email=[REDACTED:EMAIL]"
+      }
+    }
+  ]
+}
