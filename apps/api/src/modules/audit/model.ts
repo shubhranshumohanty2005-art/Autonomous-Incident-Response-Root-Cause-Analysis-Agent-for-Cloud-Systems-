@@ -7,6 +7,7 @@ const APPEND_ONLY_ERROR =
 
 const auditLogSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     actorId: { type: String, required: true, maxlength: 160 },
     actorRole: {
       type: String,
@@ -19,6 +20,8 @@ const auditLogSchema = new Schema(
     outcome: { type: String, enum: ['allowed', 'denied', 'succeeded', 'failed'], required: true },
     ip: { type: String, maxlength: 64, default: undefined },
     requestId: { type: String, maxlength: 128, default: undefined },
+    prevHash: { type: String, required: true, default: 'GENESIS', maxlength: 128 },
+    entryHash: { type: String, required: false, default: '', maxlength: 128 },
     metadata: { type: Schema.Types.Mixed, default: {} },
     createdAt: { type: Date, default: () => new Date(), immutable: true },
   },
@@ -29,6 +32,8 @@ const auditLogSchema = new Schema(
   },
 );
 
+auditLogSchema.index({ orgId: 1, createdAt: 1, _id: 1 });
+auditLogSchema.index({ orgId: 1, createdAt: -1 });
 auditLogSchema.index({ actorId: 1, createdAt: -1 });
 auditLogSchema.index({ resourceType: 1, resourceId: 1 });
 auditLogSchema.index({ eventType: 1, createdAt: -1 });
@@ -80,7 +85,7 @@ export const AuditLogModel: Model<AuditLogDoc> =
 export function toAuditLogDto(doc: AuditLogDoc): AuditLog {
   return {
     id: docId(doc._id),
-    orgId: 'org-default',
+    orgId: doc.orgId ?? 'org-default',
     actorId: doc.actorId,
     actorRole: doc.actorRole,
     eventType: doc.eventType,
@@ -89,7 +94,8 @@ export function toAuditLogDto(doc: AuditLogDoc): AuditLog {
     outcome: doc.outcome,
     ...(doc.ip != null ? { ip: doc.ip } : {}),
     ...(doc.requestId != null ? { requestId: doc.requestId } : {}),
-    prevHash: 'GENESIS',
+    prevHash: doc.prevHash ?? 'GENESIS',
+    ...(doc.entryHash ? { entryHash: doc.entryHash } : {}),
     metadata: (doc.metadata as Record<string, unknown>) ?? {},
     createdAt: toIsoRequired(doc.createdAt),
   };

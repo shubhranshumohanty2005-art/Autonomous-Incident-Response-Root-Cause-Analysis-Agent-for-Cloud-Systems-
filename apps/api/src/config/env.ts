@@ -49,21 +49,27 @@ const EnvInputSchema = z
     }, 'Every entry in CORS_ORIGINS must be a valid http(s) origin URL'),
 
     AI_SERVICE_URL: z.url().default('http://localhost:8000'),
+    EXECUTOR_SERVICE_URL: z.url().default('http://localhost:4012'),
+    EXECUTOR_SERVICE_TOKEN: z.string().optional().default(''),
     INTERNAL_SERVICE_TOKEN: z.string().min(16, 'INTERNAL_SERVICE_TOKEN must be at least 16 chars'),
     WEBHOOK_HMAC_SECRET: z.string().min(16, 'WEBHOOK_HMAC_SECRET must be at least 16 chars'),
     WEBHOOK_MAX_SKEW_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     OTP_HMAC_SECRET: z.string().min(16, 'OTP_HMAC_SECRET must be at least 16 chars'),
     SESSION_HMAC_SECRET: z.string().min(16, 'SESSION_HMAC_SECRET must be at least 16 chars'),
+    TOTP_ENCRYPTION_KEY: z.string().optional().default(''),
 
     MONGO_URI: z.string().min(1, 'MONGO_URI is required'),
     REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
 
+    DEFAULT_ORG_ID: z.string().min(1).max(128).default('org-default'),
     ADMIN_EMAILS: CommaListSchema.transform((emails) => emails.map((e) => e.toLowerCase())),
     COOKIE_SECURE: BooleanFromEnvSchema.default(true),
     COOKIE_NAME: z.string().min(1).default('opspilot_session'),
+    REFRESH_COOKIE_NAME: z.string().min(1).default('opspilot_refresh'),
     TRUSTED_DEVICE_COOKIE_NAME: z.string().min(1).default('opspilot_trusted_device'),
     CSRF_COOKIE_NAME: z.string().min(1).default('opspilot_csrf'),
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
     TRUSTED_DEVICE_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
 
     FIREBASE_PROJECT_ID: z.string().optional().default(''),
@@ -89,7 +95,10 @@ const EnvInputSchema = z
     OTP_MAX_SENDS_PER_HOUR: z.coerce.number().int().min(1).max(20).default(5),
 
     REMEDIATION_KILL_SWITCH: BooleanFromEnvSchema.default(false),
-    APPROVAL_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+    ENFORCE_FOUR_EYES: BooleanFromEnvSchema.default(false),
+    APPROVAL_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(15).default(5),
+    ALERT_CORRELATION_WINDOW_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    ALERT_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
 
     RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
     RATE_LIMIT_MAX_IP: z.coerce.number().int().min(1).max(10000).default(120),
@@ -121,9 +130,11 @@ const EnvInputSchema = z
         ['WEBHOOK_HMAC_SECRET', env.WEBHOOK_HMAC_SECRET],
         ['OTP_HMAC_SECRET', env.OTP_HMAC_SECRET],
         ['SESSION_HMAC_SECRET', env.SESSION_HMAC_SECRET],
+        ['EXECUTOR_SERVICE_TOKEN', env.EXECUTOR_SERVICE_TOKEN],
+        ['TOTP_ENCRYPTION_KEY', env.TOTP_ENCRYPTION_KEY],
       ] as const;
       for (const [name, value] of secrets) {
-        if (value.startsWith('change-me') || value.length < 32) {
+        if (!value || value.startsWith('change-me') || value.length < 32) {
           ctx.addIssue({
             code: 'custom',
             path: [name],

@@ -1,4 +1,5 @@
 import type { Server as HttpServer } from 'node:http';
+import mongoose from 'mongoose';
 import { Server as SocketServer } from 'socket.io';
 import type { Logger } from 'pino';
 import {
@@ -11,10 +12,12 @@ import {
 import type { AppEnv } from '../config/env.js';
 import type { RedisLike } from '../lib/redis.js';
 import { loadSessionFromToken, parseCookieHeader } from '../middleware/auth.js';
+import { IncidentModel } from '../modules/incidents/model.js';
 import { createSocketEmitter, type SocketEmitter, type TypedSocketServer } from './emitter.js';
 
 export interface SocketData {
   userId: string;
+  orgId: string;
   email: string;
   role: Role;
   sessionHash: string;
@@ -25,13 +28,16 @@ export interface AttachedSockets {
   emitter: SocketEmitter;
 }
 
-const ROLE_ROOMS: Record<Role, string[]> = {
-  viewer: ['role:viewer'],
-  operator: ['role:viewer', 'role:operator', 'role:responder'],
-  responder: ['role:viewer', 'role:operator', 'role:responder'],
-  approver: ['role:viewer', 'role:operator', 'role:responder', 'role:approver'],
-  admin: ['role:viewer', 'role:operator', 'role:responder', 'role:approver', 'role:admin'],
-};
+function orgRoleRooms(orgId: string, role: Role): string[] {
+  const base: Record<Role, string[]> = {
+    viewer: ['viewer'],
+    operator: ['viewer', 'operator', 'responder'],
+    responder: ['viewer', 'operator', 'responder'],
+    approver: ['viewer', 'operator', 'responder', 'approver'],
+    admin: ['viewer', 'operator', 'responder', 'approver', 'admin'],
+  };
+  return [`org:${orgId}`, ...base[role].map((r) => `org:${orgId}:role:${r}`)];
+}
 
 export function attachSocketServer(
   httpServer: HttpServer,
@@ -62,6 +68,7 @@ export function attachSocketServer(
         return;
       }
       socket.data.userId = auth.userId;
+      socket.data.orgId = auth.orgId;
       socket.data.email = auth.email;
       socket.data.role = auth.role;
       socket.data.sessionHash = auth.sessionHash;
@@ -73,26 +80,40 @@ export function attachSocketServer(
   });
 
   io.on('connection', (socket) => {
-    const { userId, role } = socket.data;
-    for (const room of ROLE_ROOMS[role]) {
+    const { userId, orgId, role } = socket.data;
+    for (const room of orgRoleRooms(orgId, role)) {
       void socket.join(room);
     }
-    void socket.join(`user:${userId}`);
+    void socket.join(`org:${orgId}:user:${userId}`);
 
-    socket.on(SOCKET_EVENTS.CLIENT_SUBSCRIBE_INCIDENT, (incidentId) => {
+    socket.on(SOCKET_EVENTS.CLIENT_SUBSCRIBE_INCIDENT, async (incidentId) => {
       const parsed = EntityIdSchema.safeParse(incidentId);
       if (!parsed.success) return;
-      void socket.join(`incident:${parsed.data}`);
+      const targetId = parsed.data;
+
+      // Enforce strict cross-org isolation on real incident documents
+      if (mongoose.isValidObjectId(targetId)) {
+        try {
+          const existsInOrg = await IncidentModel.exists({ _id: targetId, orgId });
+          if (!existsInOrg) {
+            logger.warn({ userId, orgId, targetId }, 'Blocked cross-org or missing incident socket subscribe');
+            return;
+          }
+        } catch {
+          return;
+        }
+      }
+      void socket.join(`org:${orgId}:incident:${targetId}`);
     });
 
     socket.on(SOCKET_EVENTS.CLIENT_UNSUBSCRIBE_INCIDENT, (incidentId) => {
       const parsed = EntityIdSchema.safeParse(incidentId);
       if (!parsed.success) return;
-      void socket.leave(`incident:${parsed.data}`);
+      void socket.leave(`org:${orgId}:incident:${parsed.data}`);
     });
 
     socket.on('disconnect', (reason) => {
-      logger.debug({ userId, role, reason }, 'Socket disconnected');
+      logger.debug({ userId, orgId, role, reason }, 'Socket disconnected');
     });
   });
 

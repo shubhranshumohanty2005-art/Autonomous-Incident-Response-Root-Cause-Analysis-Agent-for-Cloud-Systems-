@@ -17,11 +17,12 @@ export function createUsersRouter(logger?: Logger): Router {
     '/',
     validateRequest({ query: PaginationQuerySchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const { page, limit } = req.validatedQuery as z.infer<typeof PaginationQuerySchema>;
       const { skip } = toSkipLimit(page, limit);
       const [docs, total] = await Promise.all([
-        UserModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
-        UserModel.countDocuments(),
+        UserModel.find({ orgId }).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        UserModel.countDocuments({ orgId }),
       ]);
       res.status(200).json(buildPaginatedResult(docs.map(toUserDto), page, limit, total));
     },
@@ -31,8 +32,9 @@ export function createUsersRouter(logger?: Logger): Router {
     '/:id/role',
     validateRequest({ body: UpdateUserRoleRequestSchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const { role } = req.validatedBody as z.infer<typeof UpdateUserRoleRequestSchema>;
-      const target = await UserModel.findById(req.params['id']);
+      const target = await UserModel.findOne({ _id: req.params['id'], orgId });
       if (!target) {
         throw Errors.notFound('User not found', 'USER_NOT_FOUND');
       }
@@ -42,6 +44,7 @@ export function createUsersRouter(logger?: Logger): Router {
 
       await recordAudit(
         {
+          orgId,
           actorId: req.auth!.userId,
           actorRole: req.auth!.role,
           eventType: 'user.role.updated',

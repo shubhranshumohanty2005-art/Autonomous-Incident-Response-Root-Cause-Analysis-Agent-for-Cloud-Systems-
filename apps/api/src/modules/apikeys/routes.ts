@@ -26,11 +26,12 @@ export function createApiKeysRouter(
     '/',
     validateRequest({ query: PaginationQuerySchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const { page, limit } = req.validatedQuery as z.infer<typeof PaginationQuerySchema>;
       const { skip } = toSkipLimit(page, limit);
       const [docs, total] = await Promise.all([
-        ApiKeyModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
-        ApiKeyModel.countDocuments(),
+        ApiKeyModel.find({ orgId }).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        ApiKeyModel.countDocuments({ orgId }),
       ]);
       res.status(200).json(buildPaginatedResult(docs.map(toApiKeyDto), page, limit, total));
     },
@@ -40,10 +41,12 @@ export function createApiKeysRouter(
     '/',
     validateRequest({ body: CreateApiKeyRequestSchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const body = req.validatedBody as z.infer<typeof CreateApiKeyRequestSchema>;
       const { plaintextKey, prefix, keyHash } = generateApiKey(env.SESSION_HMAC_SECRET);
 
       const doc = await ApiKeyModel.create({
+        orgId,
         name: body.name,
         prefix,
         keyHash,
@@ -57,6 +60,7 @@ export function createApiKeysRouter(
 
       await recordAudit(
         {
+          orgId,
           actorId: req.auth!.userId,
           actorRole: req.auth!.role,
           eventType: 'api_key.created',
@@ -80,7 +84,8 @@ export function createApiKeysRouter(
   );
 
   router.delete('/:id', async (req: Request, res: Response) => {
-    const doc = await ApiKeyModel.findById(req.params['id']);
+    const orgId = req.auth!.orgId;
+    const doc = await ApiKeyModel.findOne({ _id: req.params['id'], orgId });
     if (!doc) {
       throw Errors.notFound('API key not found', 'API_KEY_NOT_FOUND');
     }
@@ -91,6 +96,7 @@ export function createApiKeysRouter(
 
     await recordAudit(
       {
+        orgId,
         actorId: req.auth!.userId,
         actorRole: req.auth!.role,
         eventType: 'api_key.revoked',

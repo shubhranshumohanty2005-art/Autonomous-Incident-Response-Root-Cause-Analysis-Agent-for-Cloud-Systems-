@@ -5,28 +5,33 @@ import type { Logger } from 'pino';
 import type { z } from 'zod';
 import { Errors } from '../../lib/errors.js';
 import { buildPaginatedResult, toSkipLimit } from '../../lib/pagination.js';
+import { RESPONDER_ROLES } from '../../lib/rbac.js';
+import { redactTextForOrg, sanitizeMarkdownText } from '../../lib/redaction.js';
 import { requireRole } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { recordAudit } from '../audit/service.js';
 import { PostmortemModel, toPostmortemDto } from './model.js';
 
 export function formatPostmortemMarkdown(pm: Postmortem): string {
+  const s = (text: string) => sanitizeMarkdownText(text);
+  const sLine = (text: string) => sanitizeMarkdownText(text, { singleLine: true });
+
   const lines: string[] = [
-    `# ${pm.title}`,
+    `# ${sLine(pm.title)}`,
     '',
-    `- **Incident ID:** \`${pm.incidentId}\``,
-    `- **Status:** ${pm.status}`,
-    `- **Updated At:** ${pm.updatedAt}`,
-    ...(pm.editedBy ? [`- **Last Edited By:** ${pm.editedBy}`] : []),
+    `- **Incident ID:** \`${sLine(pm.incidentId)}\``,
+    `- **Status:** ${sLine(pm.status)}`,
+    `- **Updated At:** ${sLine(pm.updatedAt)}`,
+    ...(pm.editedBy ? [`- **Last Edited By:** ${sLine(pm.editedBy)}`] : []),
     '',
     '## Summary',
-    pm.summary,
+    s(pm.summary),
     '',
     '## Impact',
-    pm.impact,
+    s(pm.impact),
     '',
     '## Root Cause',
-    pm.rootCause,
+    s(pm.rootCause),
     '',
     '## Timeline',
   ];
@@ -35,8 +40,8 @@ export function formatPostmortemMarkdown(pm: Postmortem): string {
     lines.push('_No timeline entries recorded._');
   } else {
     for (const entry of pm.timeline) {
-      const source = entry.source ? ` (${entry.source})` : '';
-      lines.push(`- **${entry.timestamp}** — ${entry.event}${source}`);
+      const source = entry.source ? ` (${sLine(entry.source)})` : '';
+      lines.push(`- **${sLine(entry.timestamp)}** — ${sLine(entry.event)}${source}`);
     }
   }
 
@@ -45,7 +50,7 @@ export function formatPostmortemMarkdown(pm: Postmortem): string {
     lines.push('_None recorded._');
   } else {
     for (const action of pm.actionsTaken) {
-      lines.push(`- ${action}`);
+      lines.push(`- ${sLine(action)}`);
     }
   }
 
@@ -56,7 +61,9 @@ export function formatPostmortemMarkdown(pm: Postmortem): string {
     lines.push('| Priority | Status | Owner | Title |');
     lines.push('| :--- | :--- | :--- | :--- |');
     for (const item of pm.followUps) {
-      lines.push(`| ${item.priority.toUpperCase()} | ${item.status} | ${item.owner} | ${item.title} |`);
+      lines.push(
+        `| ${sLine(item.priority.toUpperCase())} | ${sLine(item.status)} | ${sLine(item.owner)} | ${sLine(item.title)} |`,
+      );
     }
   }
 
@@ -65,7 +72,7 @@ export function formatPostmortemMarkdown(pm: Postmortem): string {
     lines.push('_None recorded._');
   } else {
     for (const lesson of pm.lessonsLearned) {
-      lines.push(`- ${lesson}`);
+      lines.push(`- ${sLine(lesson)}`);
     }
   }
 
@@ -74,7 +81,7 @@ export function formatPostmortemMarkdown(pm: Postmortem): string {
     lines.push('_No evidence IDs attached._');
   } else {
     for (const id of pm.evidenceIds) {
-      lines.push(`- \`${id}\``);
+      lines.push(`- \`${sLine(id)}\``);
     }
   }
 
@@ -89,18 +96,19 @@ export function createPostmortemsRouter(logger?: Logger): Router {
     '/',
     validateRequest({ query: PaginationQuerySchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const { page, limit } = req.validatedQuery as z.infer<typeof PaginationQuerySchema>;
       const { skip } = toSkipLimit(page, limit);
       const [docs, total] = await Promise.all([
-        PostmortemModel.find().sort({ updatedAt: -1 }).skip(skip).limit(limit),
-        PostmortemModel.countDocuments(),
+        PostmortemModel.find({ orgId }).sort({ updatedAt: -1 }).skip(skip).limit(limit),
+        PostmortemModel.countDocuments({ orgId }),
       ]);
       res.status(200).json(buildPaginatedResult(docs.map(toPostmortemDto), page, limit, total));
     },
   );
 
   router.get('/:id', async (req: Request, res: Response) => {
-    const doc = await PostmortemModel.findById(req.params['id']);
+    const doc = await PostmortemModel.findOne({ _id: req.params['id'], orgId: req.auth!.orgId });
     if (!doc) {
       throw Errors.notFound('Postmortem not found', 'POSTMORTEM_NOT_FOUND');
     }
@@ -109,24 +117,28 @@ export function createPostmortemsRouter(logger?: Logger): Router {
 
   router.patch(
     '/:id',
-    requireRole('operator', 'admin'),
+    requireRole(...RESPONDER_ROLES),
     validateRequest({ body: UpdatePostmortemRequestSchema }),
     async (req: Request, res: Response) => {
+      const orgId = req.auth!.orgId;
       const updates = req.validatedBody as z.infer<typeof UpdatePostmortemRequestSchema>;
-      const doc = await PostmortemModel.findById(req.params['id']);
+      const doc = await PostmortemModel.findOne({ _id: req.params['id'], orgId });
       if (!doc) {
         throw Errors.notFound('Postmortem not found', 'POSTMORTEM_NOT_FOUND');
       }
 
-      if (updates.title !== undefined) doc.title = updates.title;
-      if (updates.summary !== undefined) doc.summary = updates.summary;
-      if (updates.impact !== undefined) doc.impact = updates.impact;
-      if (updates.rootCause !== undefined) doc.rootCause = updates.rootCause;
+      if (updates.title !== undefined) doc.title = await redactTextForOrg(orgId, updates.title);
+      if (updates.summary !== undefined) doc.summary = await redactTextForOrg(orgId, updates.summary);
+      if (updates.impact !== undefined) doc.impact = await redactTextForOrg(orgId, updates.impact);
+      if (updates.rootCause !== undefined) doc.rootCause = await redactTextForOrg(orgId, updates.rootCause);
       if (updates.followUps !== undefined) {
         doc.set('followUps', updates.followUps);
       }
       if (updates.lessonsLearned !== undefined) {
-        doc.set('lessonsLearned', updates.lessonsLearned);
+        const redactedLessons = await Promise.all(
+          updates.lessonsLearned.map((l) => redactTextForOrg(orgId, l)),
+        );
+        doc.set('lessonsLearned', redactedLessons);
       }
       if (updates.status !== undefined) doc.status = updates.status;
       doc.editedBy = req.auth!.email;
@@ -134,6 +146,7 @@ export function createPostmortemsRouter(logger?: Logger): Router {
 
       await recordAudit(
         {
+          orgId,
           actorId: req.auth!.userId,
           actorRole: req.auth!.role,
           eventType: 'postmortem.updated',
@@ -152,7 +165,7 @@ export function createPostmortemsRouter(logger?: Logger): Router {
   );
 
   router.get('/:id/export', async (req: Request, res: Response) => {
-    const doc = await PostmortemModel.findById(req.params['id']);
+    const doc = await PostmortemModel.findOne({ _id: req.params['id'], orgId: req.auth!.orgId });
     if (!doc) {
       throw Errors.notFound('Postmortem not found', 'POSTMORTEM_NOT_FOUND');
     }

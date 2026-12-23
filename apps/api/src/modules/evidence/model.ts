@@ -6,6 +6,7 @@ const NINETY_DAYS_SECONDS = 90 * 24 * 60 * 60;
 
 const evidenceSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     incidentId: { type: String, required: true },
     type: {
       type: String,
@@ -31,6 +32,7 @@ const evidenceSchema = new Schema(
   },
 );
 
+evidenceSchema.index({ orgId: 1, incidentId: 1, type: 1, createdAt: 1 });
 evidenceSchema.index({ incidentId: 1, type: 1, createdAt: 1 });
 evidenceSchema.index({ createdAt: 1 }, { expireAfterSeconds: NINETY_DAYS_SECONDS });
 

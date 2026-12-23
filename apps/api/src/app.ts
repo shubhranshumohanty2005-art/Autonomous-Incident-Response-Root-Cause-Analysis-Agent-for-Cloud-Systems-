@@ -16,8 +16,10 @@ import {
   createHelmetMiddleware,
   sanitizeNoSqlMiddleware,
 } from './middleware/security.js';
+import { HttpExecutorClient, type ExecutorClient } from './modules/actions/executorClient.js';
 import { createActionsRouter } from './modules/actions/routes.js';
 import { ActionsService } from './modules/actions/service.js';
+import { AiServiceBridge } from './modules/ai/bridge.js';
 import { createApiKeysRouter } from './modules/apikeys/routes.js';
 import { createAuditRouter } from './modules/audit/routes.js';
 import type { FirebaseTokenVerifier } from './modules/auth/firebase.js';
@@ -30,6 +32,7 @@ import { createHealthRouter } from './modules/health/routes.js';
 import { createIncidentsRouter } from './modules/incidents/routes.js';
 import { createIngestRouter } from './modules/ingest/routes.js';
 import { createKnowledgeRouter } from './modules/knowledge/routes.js';
+import { createOrganizationsRouter } from './modules/organizations/routes.js';
 import { createOverviewRouter } from './modules/overview/routes.js';
 import { createPostmortemsRouter } from './modules/postmortems/routes.js';
 import { createServicesRouter } from './modules/services/routes.js';
@@ -46,10 +49,22 @@ export interface AppDependencies {
   firebaseVerifier: FirebaseTokenVerifier;
   otpMailer: OtpMailer;
   socketEmitter?: SocketEmitter;
+  executorClient?: ExecutorClient;
+  aiBridge?: AiServiceBridge;
 }
 
 export function createApp(deps: AppDependencies): Express {
-  const { env, logger, redis, queues, firebaseVerifier, otpMailer, socketEmitter } = deps;
+  const {
+    env,
+    logger,
+    redis,
+    queues,
+    firebaseVerifier,
+    otpMailer,
+    socketEmitter,
+    executorClient,
+    aiBridge,
+  } = deps;
   const app = express();
 
   app.disable('x-powered-by');
@@ -103,12 +118,12 @@ export function createApp(deps: AppDependencies): Express {
   const api = express.Router();
   api.use(ipRateLimiter);
 
-  // Auth routes (Firebase ID token + Email OTP + session management)
+  // Auth routes (Firebase ID token + Email OTP + TOTP + recovery codes + refresh rotation)
   const authService = new AuthService(env, redis, firebaseVerifier, otpMailer, logger);
   api.use('/auth', createAuthRouter(env, redis, authService));
 
   // Machine ingestion routes (API key or HMAC-SHA256 webhook signature — no browser CSRF/session)
-  api.use('/ingest', createIngestRouter(env, redis, queues, logger));
+  api.use('/ingest', createIngestRouter(env, redis, queues, logger, socketEmitter));
 
   // Authenticated browser API routes (session cookie + per-user rate limit + CSRF check)
   const requireAuth = createRequireAuth(env, redis);
@@ -120,21 +135,32 @@ export function createApp(deps: AppDependencies): Express {
     keyFn: (req) => req.auth?.userId ?? null,
   });
   const requireCsrf = createCsrfMiddleware(env);
-  const actionsService = new ActionsService(env, redis, queues, socketEmitter, logger);
+  const resolvedExecutorClient =
+    executorClient ?? (env.EXECUTOR_SERVICE_TOKEN ? new HttpExecutorClient(env, logger) : undefined);
+  const resolvedAiBridge = aiBridge ?? new AiServiceBridge(env, socketEmitter, logger);
+  const actionsService = new ActionsService(
+    env,
+    redis,
+    queues,
+    socketEmitter,
+    logger,
+    resolvedExecutorClient,
+  );
 
   const authed = express.Router();
   authed.use(requireAuth);
   authed.use(userRateLimiter);
   authed.use(requireCsrf);
 
+  authed.use('/orgs', createOrganizationsRouter(env, logger));
   authed.use('/overview', createOverviewRouter(actionsService));
   authed.use('/services', createServicesRouter());
   authed.use('/topology', createTopologyRouter());
   authed.use('/incidents', createIncidentsRouter(queues, socketEmitter, logger));
   authed.use('/actions', createActionsRouter(actionsService));
-  authed.use('/chat', createChatRouter(socketEmitter));
+  authed.use('/chat', createChatRouter(socketEmitter, resolvedAiBridge));
   authed.use('/postmortems', createPostmortemsRouter(logger));
-  authed.use('/knowledge', createKnowledgeRouter(env, logger));
+  authed.use('/knowledge', createKnowledgeRouter(env, logger, resolvedAiBridge));
   authed.use('/eval', createEvalRouter(logger));
   authed.use('/users', createUsersRouter(logger));
   authed.use('/api-keys', createApiKeysRouter(env, logger));

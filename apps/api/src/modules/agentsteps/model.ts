@@ -6,6 +6,7 @@ const SIXTY_DAYS_SECONDS = 60 * 24 * 60 * 60;
 
 const agentStepSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     incidentId: { type: String, required: true },
     agent: {
       type: String,
@@ -23,7 +24,11 @@ const agentStepSchema = new Schema(
       ],
       required: true,
     },
-    provider: { type: String, enum: ['groq', 'nvidia', 'recorded', 'local'], required: true },
+    provider: {
+      type: String,
+      enum: ['ollama', 'groq', 'nvidia', 'recorded', 'local'],
+      required: true,
+    },
     model: { type: String, required: true, maxlength: 160 },
     tool: { type: String, maxlength: 120, default: null },
     outputSummary: { type: String, required: true, maxlength: 4000 },
@@ -48,6 +53,7 @@ const agentStepSchema = new Schema(
   },
 );
 
+agentStepSchema.index({ orgId: 1, incidentId: 1, stepIndex: 1 });
 agentStepSchema.index({ incidentId: 1, stepIndex: 1 });
 agentStepSchema.index({ agent: 1, startedAt: -1 });
 agentStepSchema.index({ startedAt: 1 }, { expireAfterSeconds: SIXTY_DAYS_SECONDS });

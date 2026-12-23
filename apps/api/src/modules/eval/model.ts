@@ -27,6 +27,7 @@ const evalScenarioResultSchema = new Schema(
 
 const evalRunSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     label: { type: String, required: true, maxlength: 160 },
     config: {
       provider: {
@@ -64,6 +65,7 @@ const evalRunSchema = new Schema(
   },
 );
 
+evalRunSchema.index({ orgId: 1, status: 1, startedAt: -1 });
 evalRunSchema.index({ status: 1, startedAt: -1 });
 
 export type EvalRunDoc = InferSchemaType<typeof evalRunSchema> & { _id: Types.ObjectId };

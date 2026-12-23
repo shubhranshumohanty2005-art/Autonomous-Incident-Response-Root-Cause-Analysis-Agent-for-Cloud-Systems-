@@ -6,6 +6,8 @@ import {
   CurrentUserResponseSchema,
   ResendOtpRequestSchema,
   ResendOtpResponseSchema,
+  TotpSetupResponseSchema,
+  TotpVerifyRequestSchema,
   VerifyOtpRequestSchema,
   VerifyOtpResponseSchema,
 } from '@opspilot/shared';
@@ -23,6 +25,16 @@ const LogoutBodySchema = z
     revokeTrustedDevice: z.boolean().optional().default(true),
   })
   .optional();
+
+const RefreshBodySchema = z
+  .object({
+    refreshToken: z.string().min(16).optional(),
+  })
+  .optional();
+
+const TotpRecoveryRequestSchema = z.object({
+  recoveryCode: z.string().min(8).max(64),
+});
 
 export function createAuthRouter(
   env: AppEnv,
@@ -45,6 +57,7 @@ export function createAuthRouter(
     sessionToken: string,
     csrfToken: string,
     trustedDeviceToken?: string,
+    refreshToken?: string,
   ) => {
     const sessionMaxAgeMs = env.SESSION_TTL_HOURS * 3600 * 1000;
     res.cookie(env.COOKIE_NAME, sessionToken, {
@@ -61,6 +74,15 @@ export function createAuthRouter(
       maxAge: sessionMaxAgeMs,
       path: '/',
     });
+    if (refreshToken) {
+      res.cookie(env.REFRESH_COOKIE_NAME, refreshToken, {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: env.COOKIE_SECURE,
+        maxAge: env.REFRESH_TOKEN_TTL_DAYS * 86_400 * 1000,
+        path: '/api/v1/auth',
+      });
+    }
     if (trustedDeviceToken) {
       res.cookie(env.TRUSTED_DEVICE_COOKIE_NAME, trustedDeviceToken, {
         httpOnly: true,
@@ -89,7 +111,7 @@ export function createAuthRouter(
       });
 
       if (result.status === 'authenticated' && result.sessionToken && result.csrfToken && result.user) {
-        setSessionCookies(res, result.sessionToken, result.csrfToken);
+        setSessionCookies(res, result.sessionToken, result.csrfToken, undefined, result.refreshToken);
         const payload = CreateSessionResponseSchema.parse({
           status: 'authenticated',
           emailMasked: result.emailMasked,
@@ -124,7 +146,13 @@ export function createAuthRouter(
         requestId: req.requestId,
       });
 
-      setSessionCookies(res, result.sessionToken, result.csrfToken, result.trustedDeviceToken);
+      setSessionCookies(
+        res,
+        result.sessionToken,
+        result.csrfToken,
+        result.trustedDeviceToken,
+        result.refreshToken,
+      );
       const payload = VerifyOtpResponseSchema.parse({
         status: 'authenticated',
         user: result.user,
@@ -149,9 +177,104 @@ export function createAuthRouter(
     },
   );
 
+  router.post(
+    '/refresh',
+    authRateLimit,
+    validateRequest({ body: RefreshBodySchema }),
+    async (req: Request, res: Response) => {
+      const body = req.validatedBody as { refreshToken?: string } | undefined;
+      const rawToken =
+        typeof req.cookies?.[env.REFRESH_COOKIE_NAME] === 'string'
+          ? (req.cookies[env.REFRESH_COOKIE_NAME] as string)
+          : body?.refreshToken;
+
+      const result = await authService.refreshSession(rawToken, {
+        ip: getClientIp(req),
+        requestId: req.requestId,
+      });
+
+      setSessionCookies(res, result.sessionToken, result.csrfToken, undefined, result.refreshToken);
+      res.status(200).json({
+        status: 'authenticated',
+        user: result.user,
+        csrfToken: result.csrfToken,
+      });
+    },
+  );
+
+  router.post('/totp/setup', requireAuth, requireCsrf, async (req: Request, res: Response) => {
+    const auth = req.auth!;
+    const result = await authService.setupTotp({
+      userId: auth.userId,
+      orgId: auth.orgId,
+      ip: getClientIp(req),
+      requestId: req.requestId,
+    });
+    res.status(200).json(TotpSetupResponseSchema.parse(result));
+  });
+
+  router.post(
+    '/totp/confirm',
+    requireAuth,
+    requireCsrf,
+    validateRequest({ body: TotpVerifyRequestSchema }),
+    async (req: Request, res: Response) => {
+      const { code } = req.validatedBody as z.infer<typeof TotpVerifyRequestSchema>;
+      const auth = req.auth!;
+      const result = await authService.confirmTotp({
+        userId: auth.userId,
+        orgId: auth.orgId,
+        code,
+        ip: getClientIp(req),
+        requestId: req.requestId,
+      });
+      res.status(200).json(result);
+    },
+  );
+
+  router.post(
+    '/totp/verify',
+    requireAuth,
+    requireCsrf,
+    validateRequest({ body: TotpVerifyRequestSchema }),
+    async (req: Request, res: Response) => {
+      const { code } = req.validatedBody as z.infer<typeof TotpVerifyRequestSchema>;
+      const auth = req.auth!;
+      const result = await authService.verifyTotp({
+        userId: auth.userId,
+        orgId: auth.orgId,
+        code,
+        sessionHash: auth.sessionHash,
+        ip: getClientIp(req),
+        requestId: req.requestId,
+      });
+      res.status(200).json(result);
+    },
+  );
+
+  router.post(
+    '/totp/recovery',
+    requireAuth,
+    requireCsrf,
+    validateRequest({ body: TotpRecoveryRequestSchema }),
+    async (req: Request, res: Response) => {
+      const { recoveryCode } = req.validatedBody as z.infer<typeof TotpRecoveryRequestSchema>;
+      const auth = req.auth!;
+      const result = await authService.verifyRecoveryCode({
+        userId: auth.userId,
+        orgId: auth.orgId,
+        recoveryCode,
+        sessionHash: auth.sessionHash,
+        ip: getClientIp(req),
+        requestId: req.requestId,
+      });
+      res.status(200).json(result);
+    },
+  );
+
   router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const auth = req.auth!;
-    const userDoc = await UserModel.findById(auth.userId);
+    const userDoc = await UserModel.findOne({ _id: auth.userId, orgId: auth.orgId });
     if (!userDoc) {
       res.status(401).json({
         error: {
@@ -187,7 +310,9 @@ export function createAuthRouter(
       await authService.logout({
         sessionHash: auth.sessionHash,
         userId: auth.userId,
+        orgId: auth.orgId,
         role: auth.role,
+        refreshFamilyId: auth.refreshFamilyId,
         trustedDeviceCookie: trustedCookie,
         revokeTrustedDevice,
         ip: getClientIp(req),
@@ -196,6 +321,7 @@ export function createAuthRouter(
 
       res.clearCookie(env.COOKIE_NAME, { path: '/' });
       res.clearCookie(env.CSRF_COOKIE_NAME, { path: '/' });
+      res.clearCookie(env.REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
       if (revokeTrustedDevice) {
         res.clearCookie(env.TRUSTED_DEVICE_COOKIE_NAME, { path: '/' });
       }

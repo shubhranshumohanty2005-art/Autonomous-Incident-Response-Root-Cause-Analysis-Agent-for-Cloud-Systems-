@@ -8,12 +8,14 @@ import type { AuthenticatedContext } from '../types/express.js';
 
 export interface StoredSession {
   userId: string;
+  orgId?: string;
   firebaseUid: string;
   email: string;
   name: string;
   role: Role;
   csrfToken: string;
   trustedDevice: boolean;
+  refreshFamilyId?: string;
   createdAt: string;
 }
 
@@ -50,6 +52,7 @@ export async function loadSessionFromToken(
     if (!parsed.userId || !parsed.role || !parsed.csrfToken) return null;
     return {
       userId: parsed.userId,
+      orgId: parsed.orgId ?? 'org-default',
       firebaseUid: parsed.firebaseUid,
       email: parsed.email,
       name: parsed.name,
@@ -57,6 +60,7 @@ export async function loadSessionFromToken(
       sessionHash,
       csrfToken: parsed.csrfToken,
       trustedDevice: Boolean(parsed.trustedDevice),
+      ...(parsed.refreshFamilyId ? { refreshFamilyId: parsed.refreshFamilyId } : {}),
     };
   } catch {
     return null;

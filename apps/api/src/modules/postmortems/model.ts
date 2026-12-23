@@ -24,6 +24,7 @@ const timelineEntrySchema = new Schema(
 
 const postmortemSchema = new Schema(
   {
+    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
     incidentId: { type: String, required: true },
     title: { type: String, required: true, maxlength: 240 },
     summary: { type: String, required: true, maxlength: 4000 },
@@ -44,6 +45,7 @@ const postmortemSchema = new Schema(
   },
 );
 
+postmortemSchema.index({ orgId: 1, status: 1, updatedAt: -1 });
 postmortemSchema.index({ status: 1, updatedAt: -1 });
 postmortemSchema.index({ incidentId: 1 }, { unique: true });
 
