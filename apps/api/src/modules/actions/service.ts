@@ -7,7 +7,6 @@ import {
   type Role,
   type TypedActionParams,
 } from '@opspilot/shared';
-import { trusted } from 'mongoose';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { AppEnv } from '../../config/env.js';
@@ -597,10 +596,10 @@ export class ActionsService {
 
       // Bind the TOTP step atomically to the user & exact actionHash in Redis
       const updatedUser = await UserModel.findOneAndUpdate(
-        trusted({
+        {
           _id: approverDoc._id,
-          $or: [{ totpLastUsedStep: null }, { totpLastUsedStep: { $lt: totpResult.matchedStep } }],
-        }),
+          totpLastUsedStep: approverDoc.totpLastUsedStep ?? null,
+        },
         { $set: { totpLastUsedStep: totpResult.matchedStep } },
         { returnDocument: 'after' },
       );

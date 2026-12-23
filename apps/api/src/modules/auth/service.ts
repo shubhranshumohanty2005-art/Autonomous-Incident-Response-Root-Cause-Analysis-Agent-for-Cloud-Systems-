@@ -2,7 +2,6 @@ import {
   TotpSetupResponseSchema,
   type User,
 } from '@opspilot/shared';
-import { trusted } from 'mongoose';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { AppEnv } from '../../config/env.js';
@@ -820,10 +819,10 @@ export class AuthService {
 
     // Atomic update prevents concurrent replay of the same step
     const updated = await UserModel.findOneAndUpdate(
-      trusted({
+      {
         _id: userDoc._id,
-        $or: [{ totpLastUsedStep: null }, { totpLastUsedStep: { $lt: result.matchedStep } }],
-      }),
+        totpLastUsedStep: userDoc.totpLastUsedStep ?? null,
+      },
       { $set: { totpLastUsedStep: result.matchedStep } },
       { returnDocument: 'after' },
     );
