@@ -1,0 +1,115 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
+import { LoginPage } from '@/pages/LoginPage';
+import { OtpVerifyPage } from '@/pages/OtpVerifyPage';
+import { useAuthStore } from '@/stores/authStore';
+import { clearAuthSession, renderWithProviders, resetUiStore } from './testUtils';
+
+vi.mock('@/lib/env', () => ({
+  env: {
+    apiBaseUrl: 'http://localhost:4010/api/v1',
+    wsUrl: 'http://localhost:4010',
+    useMocks: true,
+    firebase: { apiKey: '', authDomain: '', projectId: '', appId: '' },
+    isFirebaseConfigured: false,
+  },
+}));
+
+describe('Auth: Login & 6-box Email OTP', () => {
+  beforeEach(() => {
+    clearAuthSession();
+    resetUiStore();
+  });
+
+  it('renders Google Sign-In and clearly labelled [MOCK] buttons in mock mode', () => {
+    renderWithProviders(<LoginPage />, { route: '/login' });
+    expect(screen.getByRole('button', { name: /Sign in with Google/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /\[MOCK\] Continue to 6-digit Email OTP/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /\[MOCK\] Instant Sign-In/i })).toBeInTheDocument();
+  });
+
+  it('supports pasting a 6-digit OTP code across all 6 boxes and verifying', async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      otpChallenge: {
+        challengeId: 'chal-paste-test',
+        emailMasked: 'o***@opspilot.local',
+        resendAfterSeconds: 60,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      },
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/otp" element={<OtpVerifyPage />} />
+        <Route path="/" element={<div>Dashboard Home</div>} />
+      </Routes>,
+      { route: '/otp' },
+    );
+
+    const firstBox = screen.getByLabelText('Digit 1');
+    fireEvent.paste(firstBox, {
+      clipboardData: { getData: () => '123456' },
+    });
+
+    for (let i = 1; i <= 6; i++) {
+      expect(screen.getByLabelText(`Digit ${i}`)).toHaveValue(String(i));
+    }
+
+    await user.click(screen.getByLabelText(/Trust this device for 7 days/i));
+    await user.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Dashboard Home')).toBeInTheDocument();
+    });
+    expect(useAuthStore.getState().trustedDevice).toBe(true);
+  });
+
+  it('shows attempt error and locks out after 5 invalid OTP submissions', async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      otpChallenge: {
+        challengeId: 'chal-lockout-test',
+        emailMasked: 'o***@opspilot.local',
+        resendAfterSeconds: 60,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      },
+    });
+
+    renderWithProviders(<OtpVerifyPage />, { route: '/otp' });
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      fireEvent.paste(screen.getByLabelText('Digit 1'), {
+        clipboardData: { getData: () => '999999' },
+      });
+      await user.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+      if (attempt < 5) {
+        await waitFor(() => {
+          expect(screen.getByRole('alert')).toHaveTextContent(/remaining/i);
+        });
+      }
+    }
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/locked/i);
+    });
+    expect(screen.getByLabelText('Digit 1')).toBeDisabled();
+  });
+
+  it('shows resend cooldown timer button disabled initially', () => {
+    useAuthStore.setState({
+      otpChallenge: {
+        challengeId: 'chal-cooldown',
+        emailMasked: 'o***@opspilot.local',
+        resendAfterSeconds: 60,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      },
+    });
+
+    renderWithProviders(<OtpVerifyPage />, { route: '/otp' });
+    const resendBtn = screen.getByRole('button', { name: /Resend in 60s/i });
+    expect(resendBtn).toBeDisabled();
+  });
+});
