@@ -1,0 +1,85 @@
+groups:
+  - name: opspilot_platform_self_monitoring
+    interval: 15s
+    rules:
+      - alert: OtelCollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: otel-collector
+          category: platform_health
+        annotations:
+          summary: 'OpenTelemetry Collector is down'
+          description: 'Prometheus cannot scrape otel-collector ({{ $labels.instance }}) for over 30s; telemetry ingestion is degraded.'
+
+      - alert: LokiUnreachable
+        expr: up{job="loki"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: loki
+          category: platform_health
+        annotations:
+          summary: 'Loki log backend is unreachable'
+          description: 'Prometheus cannot scrape Loki ({{ $labels.instance }}) for over 30s; log investigations may return inconclusive.'
+
+      - alert: TempoUnreachable
+        expr: up{job="tempo"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: tempo
+          category: platform_health
+        annotations:
+          summary: 'Tempo trace backend is unreachable'
+          description: 'Prometheus cannot scrape Tempo ({{ $labels.instance }}) for over 30s; trace investigations may return inconclusive.'
+
+      - alert: AlertmanagerDown
+        expr: up{job="alertmanager"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: alertmanager
+          category: platform_health
+        annotations:
+          summary: 'Alertmanager is unreachable'
+          description: 'Alertmanager ({{ $labels.instance }}) has been down for more than 30s; alert routing is halted.'
+
+      - alert: OpsPilotApiHigh5xx
+        expr: |
+          (
+            sum(rate(opspilot_api_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(opspilot_api_http_requests_total[5m])), 0.01)
+          ) > 0.02
+        for: 2m
+        labels:
+          severity: critical
+          component: opspilot-api
+          category: platform_health
+        annotations:
+          summary: 'OpsPilot API 5xx error rate exceeds 2%'
+          description: 'OpsPilot API is returning {{ $value | humanizePercentage }} 5xx responses over the last 5 minutes.'
+
+      - alert: OpsPilotQueueBacklogHigh
+        expr: max by (queue) (opspilot_bullmq_waiting_jobs) > 100
+        for: 2m
+        labels:
+          severity: high
+          component: opspilot-worker
+          category: platform_health
+        annotations:
+          summary: 'BullMQ queue {{ $labels.queue }} backlog exceeds 100 jobs'
+          description: 'Queue {{ $labels.queue }} has {{ $value }} waiting jobs for over 2 minutes. Check worker health and DLQ.'
+
+      - alert: OpsPilotDlqNonEmpty
+        expr: sum(opspilot_bullmq_waiting_jobs{queue="dlq"}) > 0
+        for: 1m
+        labels:
+          severity: high
+          component: opspilot-worker
+          category: platform_health
+        annotations:
+          summary: 'OpsPilot dead-letter queue has failed jobs'
+          description: 'DLQ contains {{ $value }} failed job(s). Inspect and replay after resolving root failure.'

@@ -7,6 +7,7 @@ global:
 
 rule_files:
   - /etc/prometheus/alerts.yml
+  - /etc/prometheus/platform_alerts.yml
 
 alerting:
   alertmanagers:

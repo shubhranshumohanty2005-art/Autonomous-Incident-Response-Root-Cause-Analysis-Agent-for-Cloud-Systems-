@@ -3,8 +3,11 @@
 #   - core          : mongo, redis, qdrant (data layer for local dev & integrated runs)
 #   - observability : otel-collector, prometheus, alertmanager, loki, tempo, grafana
 #   - demo          : gateway, catalog, checkout, payment, loadgen (via infra/compose/demo.yml)
+#   - toxiproxy     : optional Shopify Toxiproxy for realistic network/DB latency injection (no K8s needed)
+#   - ollama        : optional local LLM runtime (CPU fallback default; RAM warning below)
 #
-# Total RAM budget (all profiles combined): 4160 MiB (~4.06 GiB) — well under 6 GB laptop limit.
+# Total RAM budget (core + observability + demo): 4160 MiB (~4.06 GiB) — well under 6 GB laptop limit.
+# SECURITY INVARIANT: Never mount ./eval into apps/ai or any runtime service container!
 
 name: opspilot
 
@@ -23,6 +26,7 @@ volumes:
   loki_data:
   tempo_data:
   grafana_data:
+  ollama_data:
 
 services:
   mongo:
@@ -199,3 +203,46 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  # Optional network/DB fault-injection proxy (no Kubernetes required).
+  # Example toxic (add 600ms downstream latency to payment_upstream):
+  #   curl -X POST http://127.0.0.1:8474/proxies/payment_upstream/toxics \
+  #     -d '{"name":"latency_down","type":"latency","stream":"downstream","attributes":{"latency":600,"jitter":120}}'
+  # Remove toxic:
+  #   curl -X DELETE http://127.0.0.1:8474/proxies/payment_upstream/toxics/latency_down
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.11.0
+    profiles: ["toxiproxy"]
+    restart: unless-stopped
+    command: ["-config=/etc/toxiproxy/toxiproxy.json", "-host=0.0.0.0"]
+    volumes:
+      - ./infra/toxiproxy/toxiproxy.json:/etc/toxiproxy/toxiproxy.json:ro
+    ports:
+      - "127.0.0.1:8474:8474"
+      - "127.0.0.1:18101:18101"
+      - "127.0.0.1:18102:18102"
+      - "127.0.0.1:18103:18103"
+    networks: [opspilot_internal]
+    mem_limit: 64m
+
+  # Optional local Ollama LLM runtime (CPU fallback enabled by default).
+  # RAM WARNING (16 GB laptops): Leave this profile OFF unless running local-only
+  # privacy mode (`allow_cloud_llm=false`). Use small quantized models (e.g.
+  # `qwen2.5:3b` or `llama3.2:3b`, ~2-3 GB RAM). Avoid 8B+ models alongside the
+  # full core + observability + demo stack on 16 GB machines.
+  # Pull model after start:
+  #   docker exec opspilot-ollama-1 ollama pull qwen2.5:3b
+  ollama:
+    image: ollama/ollama:0.5.7
+    profiles: ["ollama"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "5m"
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    networks: [opspilot_internal]
+    mem_limit: 4096m
