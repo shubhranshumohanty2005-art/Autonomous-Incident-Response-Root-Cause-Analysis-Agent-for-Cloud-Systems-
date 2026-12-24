@@ -107,20 +107,26 @@ def test_qdrant_memory_hybrid_search_real_citations_and_no_hit() -> None:
     assert pm_hits
     assert all(h.kind == "postmortem" for h in pm_hits)
 
-    # Unrelated query yields explicit noRelevantMatch=True and zero citations
-    bad_hits = store.search(
+    # Unrelated queries (including accidental single-token prefix overlap like "non-")
+    # must yield explicit noRelevantMatch=True and zero citations.
+    for nonsense_query in (
         "quantum banana recipes astrophysics volcano",
-        org_id="org-default",
-        top_k=3,
-    )
-    resp = format_search_response(
-        "quantum banana recipes astrophysics volcano",
-        bad_hits,
-        min_score=0.35,
-        top_k=3,
-    )
-    assert resp.noRelevantMatch is True
-    assert resp.citations == []
+        "zzzzqxjkl non-existent widget xylophone 999",
+    ):
+        bad_hits = store.search(
+            nonsense_query,
+            org_id="org-default",
+            top_k=3,
+        )
+        resp = format_search_response(
+            nonsense_query,
+            bad_hits,
+            top_k=3,
+        )
+        assert resp.noRelevantMatch is True, (
+            f"Expected no match for {nonsense_query!r}, got {resp.citations}"
+        )
+        assert resp.citations == []
 
 
 def test_sanitize_untrusted_text_detects_prompt_injection() -> None:

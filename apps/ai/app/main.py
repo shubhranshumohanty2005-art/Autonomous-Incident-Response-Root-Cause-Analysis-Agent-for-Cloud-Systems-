@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +36,32 @@ from app.rag.citations import (
 from app.rag.retrieve import KnowledgeStore
 from app.schemas.contracts import KnowledgeCitation, Postmortem
 
+logger = logging.getLogger("opspilot.ai.main")
+
+
+@asynccontextmanager
+async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
+    """Optionally bootstrap knowledge/ into Qdrant when AUTO_BOOTSTRAP_KNOWLEDGE=1."""
+    if os.getenv("AUTO_BOOTSTRAP_KNOWLEDGE") == "1":
+        kdir = Path(os.getenv("KNOWLEDGE_DIR", "/app/knowledge"))
+        org_id = os.getenv("DEFAULT_ORG_ID", "org-default").strip() or "org-default"
+        try:
+            store = KnowledgeStore()
+            fastapi_app.state.knowledge_store = store
+            count = bootstrap_knowledge_store(store, kdir, org_id=org_id)
+            logger.info(
+                "bootstrapped knowledge store org=%s collection=%s model=%s neural=%s chunks=%d",
+                org_id,
+                store.collection_name,
+                store.embedder.model_name,
+                store.embedder.is_neural,
+                count,
+            )
+        except Exception as exc:
+            logger.warning("knowledge bootstrap failed: %s", type(exc).__name__)
+    yield
+
+
 app = FastAPI(
     title="OpsPilot AI Service",
     version="0.2.0",
@@ -40,6 +69,7 @@ app = FastAPI(
         "Internal tenant-isolated ML, RAG, guardrails, LLM router, and "
         "LangGraph multi-agent service for OpsPilot."
     ),
+    lifespan=_lifespan,
 )
 
 
@@ -211,7 +241,17 @@ def health_live() -> dict[str, Any]:
 
 
 @app.get("/health/ready")
-def health_ready() -> dict[str, Any]:
+def health_ready(request: Request) -> dict[str, Any]:
+    store = getattr(request.app.state, "knowledge_store", None)
+    embedder_info = (
+        {
+            "model": store.embedder.model_name,
+            "neural": store.embedder.is_neural,
+            "collection": store.collection_name,
+        }
+        if store is not None
+        else {"model": "lazy", "neural": os.getenv("OFFLINE_TEST_EMBEDDINGS") != "1"}
+    )
     return {
         "status": "ok",
         "service": "opspilot-ai",
@@ -222,6 +262,7 @@ def health_ready() -> dict[str, Any]:
             "llm_mode": os.getenv("LLM_MODE", "unconfigured"),
             "rag": "up",
             "guardrails": "up",
+            "embedder": embedder_info,
         },
     }
 

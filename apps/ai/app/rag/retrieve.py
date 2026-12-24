@@ -383,7 +383,6 @@ class KnowledgeStore:
         if not all_candidates:
             return []
 
-        max_bm25 = max(bm25_scores.values(), default=0.0)
         q_token_set = set(query_tokens)
         max_possible_rrf = 2.0 / (self.rrf_k + 1)
 
@@ -392,7 +391,9 @@ class KnowledgeStore:
             payload = by_chunk_id[cid]
             d_score = dense_scores.get(cid, 0.0)
             b_raw = bm25_scores.get(cid, 0.0)
-            b_norm = (b_raw / max_bm25) if max_bm25 > 0.0 else 0.0
+            # Monotonic saturation avoids turning a single weak match into b_norm=1.0
+            # when normalized against the query's own max.
+            b_sat = (b_raw / (b_raw + 3.0)) if b_raw > 0.0 else 0.0
 
             rrf = 0.0
             if cid in dense_ranks:
@@ -413,9 +414,16 @@ class KnowledgeStore:
                 )
             )
             coverage = (len(q_token_set & doc_tokens) / len(q_token_set)) if q_token_set else 0.0
+            # Gate lexical score by query token coverage so a single accidental token
+            # overlap in a nonsense query cannot masquerade as a strong match.
+            b_effective = b_sat * coverage
             rrf_norm = rrf / max_possible_rrf if max_possible_rrf > 0 else 0.0
-            combined = 0.45 * min(1.0, d_score) + 0.35 * b_norm + 0.20 * coverage
-            if cid in dense_ranks and cid in bm25_ranks:
+            combined = 0.55 * min(1.0, d_score) + 0.25 * b_effective + 0.20 * coverage
+            if (
+                cid in dense_ranks
+                and cid in bm25_ranks
+                and (d_score >= 0.35 or coverage >= 0.34)
+            ):
                 combined = min(1.0, combined + 0.08 * rrf_norm)
             elif b_raw == 0.0 and d_score < 0.35:
                 combined *= 0.5
