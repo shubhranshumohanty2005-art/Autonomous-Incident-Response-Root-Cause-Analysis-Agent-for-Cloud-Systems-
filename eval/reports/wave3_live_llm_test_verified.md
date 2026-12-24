@@ -1,4 +1,6 @@
-# OpsPilot Live LangGraph Evaluation Report (`test` split)
+# OpsPilot Live LangGraph Evaluation Report (`test` split) — SUPERSEDED
+
+> **SUPERSEDED (2026-12-24):** This report (`88.9%` Top-1, `100.0%` false alarms on `normal_control`, `0.0%` inconclusive recall) was generated at `7f92b4e` **before** the Wave 4 fixes (`no_incident` verdict, 5-action proposals, strict snake_case replay payload alignment, and `unseen_v2`). **Do NOT quote `88.9%` as current OpsPilot accuracy.** See [`eval/reports/wave4_unseen_v2_frozen.md`](wave4_unseen_v2_frozen.md) (frozen `a053e8f`, single run on unseen `unseen_v2`) for current verified numbers.
 
 > **Honest Provenance:** Live LangGraph multi-agent run against real Groq & NVIDIA NIM APIs (`ground truth` strictly stripped). Zero numbers fabricated.
 

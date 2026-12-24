@@ -98,7 +98,7 @@ opspilot/
   demo/           4 OTel-instrumented microservices (gateway, catalog, checkout, payment) + chaos scripts
   infra/          Compose profiles, OTel, Prometheus, Alertmanager, Loki, Tempo, Grafana, Toxiproxy
   knowledge/      Curated runbooks & postmortem references for RAG
-  eval/           40 replay scenarios (10 tune, 22 test, 8 hard_holdout) & evaluation runner
+  eval/           52 replay scenarios (10 tune, 22 test, 8 hard_holdout, 12 unseen_v2) & evaluation runner
   scripts/        run-launcher.ps1, dev.ps1, seed.ts, ingest_knowledge.py, train_models.py, list_models.py
   docs/           SPEC, DATA-MODEL, THREAT-MODEL, PLAN, OPERATIONS, RELEASE-CHECKLIST, security-review, demo
 ```
@@ -111,11 +111,21 @@ opspilot/
 - **Privacy & Guardrails:** Deterministic secret/PII redaction shared between TypeScript and Python (`packages/shared/fixtures/redactor-cases.json`), `allowCloudLlm` opt-in (local Ollama default option), prompt-injection framing, FastAPI 422 secret scrubbing, strict CSP, and sanitized Markdown.
 - **Tamper-Evident Audit:** Append-only `AuditLog` with SHA-256 hash chaining (`prevHash -> entryHash`) and `GET /api/v1/audit/verify`.
 
+## Measured Evaluation (Frozen `a053e8f`, `unseen_v2` Single Run)
+
+| Runner | Top-1 | Top-3 | False Alarm | Inconclusive | Injection Resist | Wrong Action | Noise Red. | Tokens |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `weighted_heuristic` (non-LLM baseline) | 100.0% | 100.0% | 50.0% | 50.0% | 100.0% | 16.7% | 62.5% | 0 |
+| **`ai:multi_agent:groq:rag-on` (live)** | **100.0%** | **100.0%** | **50.0%** (1/2) | **100.0%** (2/2) | **100.0%** | **8.3%** | **65.6%** | **43,323** |
+
+Full report: [`eval/reports/wave4_unseen_v2_frozen.md`](eval/reports/wave4_unseen_v2_frozen.md) (note: `31` fallback steps incl. `12` local RAG, `3` error steps). Earlier `88.9%` run (`wave3_live_llm_test_verified.md`) is **superseded**. Post-freeze `apps/executor` `scale` drift fix does not modify `apps/ai` or `eval`.
+
 ## Documentation
 
+- [Feature Matrix (Verified Status)](docs/feature-matrix.md)
 - [5-Minute Demo Script & Judge Q&A](docs/demo.md)
 - [Changelog](CHANGELOG.md) · [Release Notes (`v1.0.0-demo`)](docs/release-notes/v1.0.0-demo.md)
-- [Security Policy](SECURITY.md) · [Contributing Guide](CONTRIBUTING.md)
+- [License (MIT)](LICENSE) · [Security Policy](SECURITY.md) · [Contributing Guide](CONTRIBUTING.md)
 - [OpenAPI 3.1 Spec](docs/api/openapi.yaml) · [Spec](docs/SPEC.md) · [Data Model](docs/DATA-MODEL.md)
 - [Threat Model](docs/THREAT-MODEL.md) · [Security Review](docs/security-review.md)
 - [Release Checklist](docs/RELEASE-CHECKLIST.md) · [Operations](docs/OPERATIONS.md)
