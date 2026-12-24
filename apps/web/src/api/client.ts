@@ -39,10 +39,11 @@ import {
   type VerifyOtpResponse,
 } from './types';
 
-type MockAdapterModule = typeof import('./mockAdapter');
-let cachedMockAdapter: MockAdapterModule['mockAdapter'] | null = null;
+import type { mockAdapter as MockAdapterType } from './mockAdapter';
 
-async function getMockAdapter(): Promise<MockAdapterModule['mockAdapter']> {
+let cachedMockAdapter: typeof MockAdapterType | null = null;
+
+async function getMockAdapter(): Promise<typeof MockAdapterType> {
   if (!env.useMocks) {
     throw new Error('Mock adapter is disabled outside explicit dev/test mock mode.');
   }
