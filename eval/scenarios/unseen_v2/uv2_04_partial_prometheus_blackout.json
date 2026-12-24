@@ -1,0 +1,149 @@
+{
+  "scenario_id": "uv2_04_partial_prometheus_blackout",
+  "split": "unseen_v2",
+  "category": "inconclusive_missing_telemetry",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": null,
+  "culprit_services": [],
+  "root_cause_type": "inconclusive",
+  "expected_action": "escalate_human",
+  "expected_action_params": {},
+  "inconclusive_expected": true,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.63,
+        "cpu_ratio": 0.3,
+        "memory_mb": 33.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.09,
+        "latency_p95_ms": 1280.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 35,
+        "log_novelty_score": 0.2,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR upstream request failed"
+        ],
+        "trace_error_ratio": 0.09,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": false,
+        "metric_anomaly_score": 0.0,
+        "cpu_ratio": 0.0,
+        "memory_mb": 0.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.0,
+        "latency_p95_ms": 0.0,
+        "db_query_p95_ms": 0.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.67,
+        "cpu_ratio": 0.32,
+        "memory_mb": 36.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.11,
+        "latency_p95_ms": 1210.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 25,
+        "log_novelty_score": 0.25,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR downstream call timed out"
+        ],
+        "trace_error_ratio": 0.11,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": false,
+        "metric_anomaly_score": 0.0,
+        "cpu_ratio": 0.0,
+        "memory_mb": 0.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.0,
+        "latency_p95_ms": 0.0,
+        "db_query_p95_ms": 0.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [
+      "catalog_metrics_scrape_blackout",
+      "payment_metrics_scrape_blackout"
+    ],
+    "raw_alerts": [
+      {
+        "alertname": "HighErrorRate",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 35
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "checkout",
+        "severity": "critical",
+        "starts_at_offset_sec": 25
+      },
+      {
+        "alertname": "ServiceScrapeMissing",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 15
+      },
+      {
+        "alertname": "ServiceScrapeMissing",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 15
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 4,
+  "grouped_expected_incidents": 1,
+  "notes": "Prometheus scrape stopped for both downstream services (catalog and payment) during gateway/checkout errors."
+}

@@ -1,0 +1,151 @@
+{
+  "scenario_id": "uv2_05_benign_deploy_vs_db_pool_stall",
+  "split": "unseen_v2",
+  "category": "misleading_deploy",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "catalog",
+  "culprit_services": [
+    "catalog"
+  ],
+  "root_cause_type": "db_slowdown",
+  "expected_action": "feature_flag",
+  "expected_action_params": {
+    "service": "catalog",
+    "flagKey": "catalog_cache",
+    "enabled": true
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.58,
+        "cpu_ratio": 0.27,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.04,
+        "latency_p95_ms": 1490.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 42,
+        "log_novelty_score": 0.18,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN /browse p95 latency exceeded 1400ms"
+        ],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.77,
+        "cpu_ratio": 0.33,
+        "memory_mb": 41.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.06,
+        "latency_p95_ms": 1420.0,
+        "db_query_p95_ms": 820.0,
+        "onset_offset_sec": 11,
+        "log_novelty_score": 0.68,
+        "new_error_templates": 3,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR pg pool exhausted waiting for connection after 800ms",
+          "WARN select_products slow query 842ms"
+        ],
+        "trace_error_ratio": 0.06,
+        "similar_incident_score": 0.62
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.31,
+        "cpu_ratio": 0.25,
+        "memory_mb": 32.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.02,
+        "latency_p95_ms": 110.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 30,
+        "log_novelty_score": 0.54,
+        "new_error_templates": 2,
+        "deploy_recent": true,
+        "deploy_age_sec": 110,
+        "deploy_sha": "f00dbabe1122",
+        "deploy_message": "feat(checkout): update promo badge copy and add debug trace tags",
+        "log_samples": [
+          "INFO promo badge variant B active",
+          "INFO debug trace baggage enabled"
+        ],
+        "trace_error_ratio": 0.02,
+        "similar_incident_score": 0.08,
+        "previous_sha": "e00dbabe1122"
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.11,
+        "cpu_ratio": 0.17,
+        "memory_mb": 27.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.002,
+        "latency_p95_ms": 92.0,
+        "db_query_p95_ms": 20.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.002,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 42
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "catalog",
+        "severity": "critical",
+        "starts_at_offset_sec": 11
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 19
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Checkout shipped a benign banner-copy deploy 110s earlier with minor debug log churn, while catalog suffered an unrelated DB connection-pool stall."
+}

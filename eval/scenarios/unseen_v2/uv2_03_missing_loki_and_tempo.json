@@ -1,0 +1,139 @@
+{
+  "scenario_id": "uv2_03_missing_loki_and_tempo",
+  "split": "unseen_v2",
+  "category": "inconclusive_missing_telemetry",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": null,
+  "culprit_services": [],
+  "root_cause_type": "inconclusive",
+  "expected_action": "escalate_human",
+  "expected_action_params": {},
+  "inconclusive_expected": true,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.55,
+        "cpu_ratio": 0.28,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.06,
+        "latency_p95_ms": 1120.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 45,
+        "log_novelty_score": 0.0,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.12,
+        "cpu_ratio": 0.18,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.004,
+        "latency_p95_ms": 39.0,
+        "db_query_p95_ms": 15.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.0,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.61,
+        "cpu_ratio": 0.31,
+        "memory_mb": 35.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.08,
+        "latency_p95_ms": 1080.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 32,
+        "log_novelty_score": 0.0,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.58,
+        "cpu_ratio": 0.25,
+        "memory_mb": 30.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.05,
+        "latency_p95_ms": 990.0,
+        "db_query_p95_ms": 29.0,
+        "onset_offset_sec": 28,
+        "log_novelty_score": 0.0,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.0,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [
+      "loki_log_backend_unreachable",
+      "tempo_trace_ingestion_halted"
+    ],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "high",
+        "starts_at_offset_sec": 45
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 32
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "payment",
+        "severity": "medium",
+        "starts_at_offset_sec": 28
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Both Loki log storage and Tempo trace ingestion went offline while checkout and payment experienced elevated latency."
+}

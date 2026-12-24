@@ -1,0 +1,140 @@
+{
+  "scenario_id": "uv2_10_core_restart_slow_memleak_catalog",
+  "split": "unseen_v2",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "catalog",
+  "culprit_services": [
+    "catalog"
+  ],
+  "root_cause_type": "memory_leak",
+  "expected_action": "restart",
+  "expected_action_params": {
+    "service": "catalog",
+    "reason": "Sustained memory leak growth in catalog"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.46,
+        "cpu_ratio": 0.24,
+        "memory_mb": 34.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.02,
+        "latency_p95_ms": 510.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 48,
+        "log_novelty_score": 0.14,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN /browse slow upstream response"
+        ],
+        "trace_error_ratio": 0.02,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.79,
+        "cpu_ratio": 0.34,
+        "memory_mb": 82.0,
+        "memory_growth_mb_per_min": 3.8,
+        "error_rate": 0.04,
+        "latency_p95_ms": 480.0,
+        "db_query_p95_ms": 26.0,
+        "onset_offset_sec": 10,
+        "log_novelty_score": 0.69,
+        "new_error_templates": 2,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN memory_pressure rss_mb=82.0 allocated_mb=48.0",
+          "WARN heap gc pause 310ms"
+        ],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.63
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.11,
+        "cpu_ratio": 0.2,
+        "memory_mb": 30.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.003,
+        "latency_p95_ms": 44.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.003,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.08,
+        "cpu_ratio": 0.15,
+        "memory_mb": 26.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.001,
+        "latency_p95_ms": 88.0,
+        "db_query_p95_ms": 19.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.001,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "MemoryLeak",
+        "service": "catalog",
+        "severity": "high",
+        "starts_at_offset_sec": 10
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "medium",
+        "starts_at_offset_sec": 48
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 2,
+  "grouped_expected_incidents": 1,
+  "notes": "Catalog exhibits sustained heap growth (+3.8 MB/min, 82 MB RSS) without any recent deploy, causing periodic GC pauses reflected on gateway."
+}

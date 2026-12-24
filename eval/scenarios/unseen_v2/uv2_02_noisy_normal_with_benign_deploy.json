@@ -1,0 +1,135 @@
+{
+  "scenario_id": "uv2_02_noisy_normal_with_benign_deploy",
+  "split": "unseen_v2",
+  "category": "normal_control",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": null,
+  "culprit_services": [],
+  "root_cause_type": "healthy",
+  "expected_action": "none",
+  "expected_action_params": {},
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.39,
+        "cpu_ratio": 0.38,
+        "memory_mb": 36.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.009,
+        "latency_p95_ms": 195.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 12,
+        "log_novelty_score": 0.12,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "INFO request volume elevated during midday campaign"
+        ],
+        "trace_error_ratio": 0.009,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.36,
+        "cpu_ratio": 0.41,
+        "memory_mb": 33.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.004,
+        "latency_p95_ms": 118.0,
+        "db_query_p95_ms": 32.0,
+        "onset_offset_sec": 18,
+        "log_novelty_score": 0.22,
+        "new_error_templates": 1,
+        "deploy_recent": true,
+        "deploy_age_sec": 240,
+        "deploy_sha": "c0ffee123456",
+        "deploy_message": "chore(catalog): refresh OpenAPI comments and log format",
+        "log_samples": [
+          "INFO structured catalog metrics initialized"
+        ],
+        "trace_error_ratio": 0.004,
+        "similar_incident_score": 0.08,
+        "previous_sha": "b0ffee123456"
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.18,
+        "cpu_ratio": 0.24,
+        "memory_mb": 31.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.005,
+        "latency_p95_ms": 74.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.005,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.14,
+        "cpu_ratio": 0.19,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.003,
+        "latency_p95_ms": 98.0,
+        "db_query_p95_ms": 22.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.003,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "info",
+        "starts_at_offset_sec": 12
+      },
+      {
+        "alertname": "HighCPU",
+        "service": "catalog",
+        "severity": "info",
+        "starts_at_offset_sec": 18
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 2,
+  "grouped_expected_incidents": 0,
+  "notes": "Harmless documentation/telemetry deploy on catalog coincides with brief lunch-hour traffic jitter and 2 info-level alerts."
+}
