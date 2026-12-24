@@ -1,0 +1,100 @@
+name: Publish Container Packages (GHCR)
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Version tag to publish (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Build & Push ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: opspilot-ai
+            context: .
+            file: apps/ai/Dockerfile
+            description: 'OpsPilot FastAPI + LangGraph AI service (CPU-only, real all-MiniLM-L6-v2 embeddings; no eval/)'
+          - name: opspilot-gateway
+            context: demo/services
+            file: demo/services/gateway/Dockerfile
+            description: 'OpsPilot OpenTelemetry-instrumented demo gateway service'
+          - name: opspilot-catalog
+            context: demo/services
+            file: demo/services/catalog/Dockerfile
+            description: 'OpsPilot OpenTelemetry-instrumented demo catalog service'
+          - name: opspilot-checkout
+            context: demo/services
+            file: demo/services/checkout/Dockerfile
+            description: 'OpsPilot OpenTelemetry-instrumented demo checkout service'
+          - name: opspilot-payment
+            context: demo/services
+            file: demo/services/payment/Dockerfile
+            description: 'OpsPilot OpenTelemetry-instrumented demo payment service'
+          - name: opspilot-loadgen
+            context: demo/loadgen
+            file: demo/loadgen/Dockerfile
+            description: 'OpsPilot demo load generator'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version_tag || github.ref }}
+
+      - name: Resolve lowercase image name and tags
+        id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RAW_TAG: ${{ inputs.version_tag || github.event.release.tag_name || github.ref_name }}
+        run: |
+          OWNER_LC=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          CLEAN_VER="${RAW_TAG#v}"
+          echo "image=ghcr.io/${OWNER_LC}/${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "raw_tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "clean_ver=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "repo_url=${REPO_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.raw_tag }}
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.clean_ver }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ steps.meta.outputs.repo_url }}
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ steps.meta.outputs.clean_ver }}
+            org.opencontainers.image.title=${{ matrix.name }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
