@@ -4,6 +4,7 @@ export { Badge, type BadgeProps, type BadgeTone } from './Badge';
 export { SeverityPill, MetaIcon, type SeverityPillProps } from './SeverityPill';
 export { HealthPill, IncidentStatusPill, ActionStatusPill, RiskPill } from './StatusPill';
 export { VerdictPill } from './VerdictPill';
+export { ProviderModeBadge, type ProviderModeBadgeProps } from './ProviderModeBadge';
 export { Input, Select, Textarea } from './Input';
 export { Skeleton, PageSkeleton } from './Skeleton';
 export { EmptyState, type EmptyStateProps } from './EmptyState';

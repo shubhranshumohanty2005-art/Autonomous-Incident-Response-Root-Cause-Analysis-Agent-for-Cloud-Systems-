@@ -171,3 +171,14 @@ def test_rca_dependency_graph_and_weighted_scoring() -> None:
     assert ranked[0].score > ranked[1].score
     assert ranked[0].breakdown.onsetOrder == 1.0
     assert ranked[0].breakdown.graphPosition > ranked[1].breakdown.graphPosition
+
+
+def test_loki_empty_fixture_logs_does_not_fallback_to_env_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty fixture_logs dict must not fall through to LOKI_URL and raise ReadOnlyToolError."""
+    monkeypatch.setenv("LOKI_URL", "http://127.0.0.1:1")
+    loki = LokiReadTool(fixture_logs={})
+    res = loki.query_logs(_make_ctx("org-alpha"), service="gateway", limit=10)
+    assert res.raw_items == []
+    assert "[no matching log lines]" in res.framed_excerpt

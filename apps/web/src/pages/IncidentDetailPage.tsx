@@ -61,6 +61,7 @@ import {
   MockBanner,
   Modal,
   PageSkeleton,
+  ProviderModeBadge,
   RiskPill,
   SeverityPill,
   Textarea,
@@ -369,6 +370,19 @@ export function IncidentDetailPage() {
             </CardDescription>
           </div>
           <div className="flex items-center gap-3 text-xs font-mono text-fg-muted">
+            {agentSteps.some((s) => s.provider === 'recorded') && (
+              <Badge tone="warn" className="text-[10px] font-mono uppercase">
+                Recorded Mode
+              </Badge>
+            )}
+            {!agentSteps.some((s) => s.provider === 'recorded') &&
+              agentSteps.some((s) =>
+                ['groq', 'nvidia', 'ollama'].includes(s.provider.toLowerCase()),
+              ) && (
+                <Badge tone="ok" className="text-[10px] font-mono uppercase">
+                  Live Model
+                </Badge>
+              )}
             <span>{totalTokens.toLocaleString()} tokens</span>
             <span>Peak {formatDurationMs(totalLatencyMs)}</span>
           </div>
@@ -424,9 +438,12 @@ export function IncidentDetailPage() {
                           {step.status}
                         </Badge>
                       </div>
-                      <p className="text-[11px] font-mono text-fg-muted truncate">
-                        {step.provider} / {step.model}
-                      </p>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p className="text-[11px] font-mono text-fg-muted truncate">
+                          {step.provider} / {step.model}
+                        </p>
+                        <ProviderModeBadge provider={step.provider} model={step.model} />
+                      </div>
                       {step.tool && (
                         <p className="text-[10px] font-mono text-accent truncate">
                           tool: {step.tool}

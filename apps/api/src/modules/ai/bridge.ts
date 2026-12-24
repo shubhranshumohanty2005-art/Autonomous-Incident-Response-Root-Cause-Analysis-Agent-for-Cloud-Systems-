@@ -28,15 +28,15 @@ export type ProposedActionType = 'restart' | 'rollback' | 'scale' | 'feature_fla
  */
 const PROMETHEUS_TEMPLATES: Record<string, (svc: string) => string> = {
   error_rate: (s) =>
-    `sum(rate(http_server_requests_total{service="${s}",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_total{service="${s}"}[5m])), 0.001)`,
+    `sum(rate(http_requests_total{service="${s}",status=~"5.."}[5m])) / clamp_min(sum(rate(http_requests_total{service="${s}"}[5m])), 0.001)`,
   latency_p95: (s) =>
-    `histogram_quantile(0.95, sum(rate(http_server_request_duration_seconds_bucket{service="${s}"}[5m])) by (le))`,
-  request_rate: (s) => `sum(rate(http_server_requests_total{service="${s}"}[5m]))`,
+    `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="${s}"}[5m])) by (le))`,
+  request_rate: (s) => `sum(rate(http_requests_total{service="${s}"}[5m]))`,
   cpu_usage: (s) => `avg(rate(process_cpu_seconds_total{service="${s}"}[5m]))`,
   memory_rss: (s) => `avg(process_resident_memory_bytes{service="${s}"})`,
   db_query_p95: (s) =>
     `histogram_quantile(0.95, sum(rate(db_client_operation_duration_seconds_bucket{service="${s}"}[5m])) by (le))`,
-  pod_restarts: (s) => `sum(increase(kube_pod_container_status_restarts_total{service="${s}"}[15m]))`,
+  pod_restarts: (s) => `sum(increase(demo_restarts_total{service="${s}"}[15m]))`,
 };
 
 const SAFE_SERVICE_RE = /^[a-z0-9-]+$/;
@@ -475,7 +475,7 @@ export class AiServiceBridge {
     const result = await this.postJson<AiInvestigateResponse>(
       '/internal/investigate',
       inputPayload as unknown as Record<string, unknown>,
-      { timeoutMs: 30_000, requestId: params.requestId },
+      { timeoutMs: 90_000, requestId: params.requestId },
     );
 
     if (!result) return null;

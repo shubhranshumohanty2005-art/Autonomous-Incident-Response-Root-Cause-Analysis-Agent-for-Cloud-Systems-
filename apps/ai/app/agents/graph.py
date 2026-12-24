@@ -21,7 +21,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.guardrails.injection import format_untrusted_context
 from app.guardrails.redactor import redact_text
-from app.llm.base import LlmMessage, LlmRequest
+from app.llm.base import LlmMessage, LlmProviderError, LlmRequest
 from app.llm.router import LlmRouter
 from app.ml.log_templates import LogTemplateMinerRegistry
 from app.rag.retrieve import KnowledgeStore
@@ -55,6 +55,14 @@ _FLAG_KEY_RE = re.compile(r"^[a-z0-9_.-]+$")
 
 StepCallback = Callable[[AgentStep], None]
 SpecialistHook = Callable[[InvestigationInput, ToolContext], tuple[list[Evidence], dict[str, Any]]]
+
+
+def _format_error_label(exc: Exception) -> str:
+    """Format exception class name while preserving HTTP status for LlmProviderError."""
+    name = type(exc).__name__
+    if isinstance(exc, LlmProviderError) and exc.status_code is not None:
+        return f"{name}(provider={exc.provider},http={exc.status_code})"
+    return name
 
 
 def _parse_iso(raw: Any, fallback: datetime) -> datetime:
@@ -221,7 +229,7 @@ class IncidentInvestigator:
             provider, model = "local", "deterministic-fallback"
             total_tok = p_tok = c_tok = 0
             status = "failed"
-            err = type(exc).__name__
+            err = _format_error_label(exc)
             summary = f"Planner fell back to default fan-out ({err})."
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -580,7 +588,7 @@ class IncidentInvestigator:
                     timeout_seconds=llm_timeout,
                 )
             except Exception as exc:
-                summary += f" (LLM note unavailable: {type(exc).__name__})"
+                summary += f" (LLM note unavailable: {_format_error_label(exc)})"
 
             latency_ms = int((time.perf_counter() - t0) * 1000)
             step = self._emit_step(
@@ -684,6 +692,7 @@ class IncidentInvestigator:
                             )
                         )
                 except Exception as exc:
+                    err_label = _format_error_label(exc)
                     failed.append(agent_name)
                     steps.append(
                         self._emit_step(
@@ -694,7 +703,7 @@ class IncidentInvestigator:
                             model="none",
                             tool=tool_name,
                             output_summary=(
-                                f"{agent_name} failed ({type(exc).__name__}); continuing others."
+                                f"{agent_name} failed ({err_label}); continuing others."
                             ),
                             tokens=0,
                             prompt_tokens=0,
@@ -702,7 +711,7 @@ class IncidentInvestigator:
                             latency_ms=0,
                             status="failed",
                             started_at=started_at,
-                            error_message=f"{type(exc).__name__}",
+                            error_message=err_label,
                         )
                     )
 
@@ -771,7 +780,7 @@ class IncidentInvestigator:
                     evidence_by_id[ev.id] = ev
             except Exception as exc:
                 status = "failed"
-                err = type(exc).__name__
+                err = _format_error_label(exc)
                 failed.append("knowledge")
                 summary = f"Knowledge retrieval failed ({err})."
         else:
@@ -875,7 +884,7 @@ class IncidentInvestigator:
         except Exception as exc:
             explanation_suffix = (
                 f"Deterministic weighted RCA score computed (LLM note unavailable: "
-                f"{type(exc).__name__})."
+                f"{_format_error_label(exc)})."
             )
 
         hypotheses: list[Hypothesis] = []
@@ -987,7 +996,7 @@ class IncidentInvestigator:
                 user_prompt=verdict.summary,
             )
         except Exception as exc:
-            critic_output_summary += f" (LLM note unavailable: {type(exc).__name__})"
+            critic_output_summary += f" (LLM note unavailable: {_format_error_label(exc)})"
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         step = self._emit_step(

@@ -288,3 +288,44 @@ def test_internal_wave2_endpoints_auth_and_contracts(monkeypatch: pytest.MonkeyP
 
     app.state.knowledge_store = None
     app.state.llm_router = None
+
+
+def test_planner_preserves_http_status_on_llm_provider_error() -> None:
+    from app.llm.base import LlmProviderAdapter, LlmProviderError, LlmProviderName, LlmRequest
+
+    class _FailingAdapter(LlmProviderAdapter):
+        @property
+        def name(self) -> LlmProviderName:
+            return "groq"
+
+        @property
+        def default_model(self) -> str:
+            return "test-model"
+
+        def is_configured(self) -> bool:
+            return True
+
+        def complete(self, _request: LlmRequest):
+            raise LlmProviderError(
+                "Groq returned HTTP 429",
+                provider="groq",
+                status_code=429,
+                retryable=False,
+            )
+
+    router = LlmRouter(
+        adapters={"groq": _FailingAdapter()},
+        mode="groq",
+        allow_cloud_llm_default=True,
+        max_retries=0,
+    )
+    investigator = IncidentInvestigator(
+        router=router,
+        knowledge_store=_setup_store("test_err_status"),
+    )
+    inp = _sample_input("org-alpha").model_copy(update={"allowCloudLlm": True})
+    result = investigator.run(inp)
+    planner_step = next(s for s in result.agentSteps if s.agent == "planner")
+    assert planner_step.status == "failed"
+    assert planner_step.errorMessage == "LlmProviderError(provider=groq,http=429)"
+    assert "http=429" in planner_step.outputSummary

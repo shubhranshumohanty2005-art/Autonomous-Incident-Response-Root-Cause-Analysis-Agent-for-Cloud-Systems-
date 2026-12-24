@@ -52,9 +52,10 @@ class LokiReadTool:
         client: httpx.Client | None = None,
         fixture_logs: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
+        self._explicit_base_url = base_url is not None
         self._base_url = (base_url or os.getenv("LOKI_URL") or "").rstrip("/")
         self._client = client
-        self._fixture_logs = dict(fixture_logs or {})
+        self._fixture_logs = dict(fixture_logs) if fixture_logs is not None else None
 
     def query_logs(
         self,
@@ -69,8 +70,9 @@ class LokiReadTool:
         logql = build_safe_logql(service, level=level, contains=contains)
 
         lines: list[str] = []
-        if service in self._fixture_logs:
-            raw_lines = [str(line) for line in self._fixture_logs[service]]
+        use_fixture_only = self._fixture_logs is not None and not self._explicit_base_url
+        if self._fixture_logs is not None and (use_fixture_only or service in self._fixture_logs):
+            raw_lines = [str(line) for line in self._fixture_logs.get(service, ())]
             if level:
                 raw_lines = [ln for ln in raw_lines if level.lower() in ln.lower()]
             if contains:

@@ -15,6 +15,7 @@ import {
   Drawer,
   Input,
   MockBanner,
+  ProviderModeBadge,
   SafeMarkdown,
   Select,
 } from '@/components/ui';
@@ -346,7 +347,12 @@ export function ChatPage() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-4 text-[10px] font-mono text-fg-muted">
-                      <span className="uppercase font-semibold">{msg.role}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="uppercase font-semibold">{msg.role}</span>
+                        {!isUser && (
+                          <ProviderModeBadge provider={msg.provider} model={msg.model} />
+                        )}
+                      </span>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-2.5 w-2.5" aria-hidden="true" />
                         {formatDateTimeWithTz(msg.createdAt, timezone)}

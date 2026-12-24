@@ -296,7 +296,7 @@ function runSeed(): void {
       JSON.stringify(
         {
           label: '[SEED]',
-          mongoUri,
+          mongoUri: mongoUri.replace(/\/\/[^@]+@/, '//[REDACTED]@'),
           counts: {
             services: SEED_SERVICES.length,
             deployments: SEED_DEPLOYMENTS.length,

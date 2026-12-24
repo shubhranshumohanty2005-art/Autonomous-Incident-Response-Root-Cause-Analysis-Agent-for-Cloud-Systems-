@@ -254,7 +254,7 @@ if ($Mode -eq 'full') {
 # 6. Seed ONLY for demo / full modes (clearly labelled [SEED] data)
 if ($Mode -eq 'demo' -or $Mode -eq 'full') {
   Write-Step 'Running idempotent [SEED] script for demo services...'
-  & $pnpmCmd exec tsx (Join-Path $RepoRoot 'scripts\seed.ts') --dry-run
+  & $pnpmCmd exec tsx 'scripts\seed.ts' --dry-run
   if ($LASTEXITCODE -ne 0) {
     Write-Host '[OpsPilot WARN] Seed dry-run reported a non-zero exit; continuing.' -ForegroundColor Yellow
   }
@@ -266,7 +266,7 @@ $pids = @{}
 if (-not (Test-HttpUp "$CanonicalExecutorUrl/health/live")) {
   Write-Step "Starting OpsPilot Executor on $CanonicalExecutorUrl ..."
   $execProc = Start-Process -FilePath 'node' `
-    -ArgumentList (Join-Path $RepoRoot 'apps\executor\dist\server.js') `
+    -ArgumentList 'apps\executor\dist\server.js' `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Minimized `
     -PassThru
@@ -290,7 +290,7 @@ if (-not $relayListening) {
   $env:LISTEN_PORT = "$CanonicalRelayPort"
   $env:UPSTREAM_URL = "$CanonicalApiUrl/api/v1/ingest/alerts"
   $relayProc = Start-Process -FilePath 'node' `
-    -ArgumentList (Join-Path $RepoRoot 'infra\alertmanager\hmac-relay.mjs') `
+    -ArgumentList 'infra\alertmanager\hmac-relay.mjs' `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Minimized `
     -PassThru
@@ -302,7 +302,7 @@ if (-not $relayListening) {
 if (-not (Test-HttpUp "$CanonicalApiUrl/health/ready")) {
   Write-Step "Starting OpsPilot API + BullMQ workers on $CanonicalApiUrl ..."
   $apiProc = Start-Process -FilePath 'node' `
-    -ArgumentList (Join-Path $RepoRoot 'apps\api\dist\server.js') `
+    -ArgumentList 'apps\api\dist\server.js' `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Minimized `
     -PassThru
