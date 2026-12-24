@@ -15,7 +15,9 @@ receivers:
   #   1. Run `node infra/alertmanager/hmac-relay.mjs` (listens on :9094, signs
   #      X-OpsPilot-Signature + X-OpsPilot-Timestamp, forwards to API :4000), or
   #   2. Authenticate Alertmanager with a hashed API key header when configured.
-  # Default points directly at the local API webhook target for zero extra containers.
+  # Default points to the local HMAC-signing relay (`node infra/alertmanager/hmac-relay.mjs`,
+  # listening on :9094), which normalizes Alertmanager v4 JSON, signs
+  # X-OpsPilot-Signature + X-OpsPilot-Timestamp with WEBHOOK_HMAC_SECRET, and forwards to API :4000.
   - name: opspilot-webhook
     webhook_configs:
       - url: 'http://host.docker.internal:9094/alerts'
