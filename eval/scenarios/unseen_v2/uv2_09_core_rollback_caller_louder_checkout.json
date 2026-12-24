@@ -1,0 +1,150 @@
+{
+  "scenario_id": "uv2_09_core_rollback_caller_louder_checkout",
+  "split": "unseen_v2",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "bad_deploy",
+  "expected_action": "rollback",
+  "expected_action_params": {
+    "service": "payment",
+    "targetSha": "7d6e5f4a3b2c",
+    "currentSha": "4f5e6d7c8b9a"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.86,
+        "cpu_ratio": 0.32,
+        "memory_mb": 36.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.29,
+        "latency_p95_ms": 1410.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 30,
+        "log_novelty_score": 0.31,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR checkout endpoint returning 502"
+        ],
+        "trace_error_ratio": 0.29,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.09,
+        "cpu_ratio": 0.16,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.002,
+        "latency_p95_ms": 33.0,
+        "db_query_p95_ms": 12.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.002,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.92,
+        "cpu_ratio": 0.35,
+        "memory_mb": 37.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.34,
+        "latency_p95_ms": 1360.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 22,
+        "log_novelty_score": 0.45,
+        "new_error_templates": 1,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "ERROR payment charge returned 500"
+        ],
+        "trace_error_ratio": 0.34,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.68,
+        "cpu_ratio": 0.26,
+        "memory_mb": 32.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.18,
+        "latency_p95_ms": 420.0,
+        "db_query_p95_ms": 28.0,
+        "onset_offset_sec": 8,
+        "log_novelty_score": 0.79,
+        "new_error_templates": 3,
+        "deploy_recent": true,
+        "deploy_age_sec": 135,
+        "deploy_sha": "4f5e6d7c8b9a",
+        "deploy_message": "feat(payment): switch token signer to strict schema v3",
+        "log_samples": [
+          "ERROR InvalidTokenSignerConfig during charge",
+          "ERROR rollback candidate v3.1.0-bad"
+        ],
+        "trace_error_ratio": 0.18,
+        "similar_incident_score": 0.74,
+        "previous_sha": "7d6e5f4a3b2c"
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighErrorRate",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 8
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "checkout",
+        "severity": "critical",
+        "starts_at_offset_sec": 22
+      },
+      {
+        "alertname": "HighErrorRate",
+        "service": "gateway",
+        "severity": "critical",
+        "starts_at_offset_sec": 30
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Payment shipped a bad deploy (v3.1.0-bad) causing subtle upstream errors; caller checkout and gateway scream louder with higher amplified error/anomaly scores."
+}

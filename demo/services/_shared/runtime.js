@@ -173,6 +173,7 @@ export function createDemoService(options) {
     baselineVersion: defaultVersion,
     baselineCommitSha: defaultCommitSha,
     version: defaultVersion,
+    previousVersion: null,
     commitSha: defaultCommitSha,
     previousSha: null,
     replicas: Number(process.env.INITIAL_REPLICAS || 1),
@@ -182,6 +183,8 @@ export function createDemoService(options) {
     ready: true,
     startedAt: new Date().toISOString(),
     lastRestartAt: null,
+    restartCount: 0,
+    rollbackCount: 0,
     activeChaos: {
       cpu_spike: null,
       memory_leak: null,
@@ -460,6 +463,7 @@ export function createDemoService(options) {
     const version = String(opts.version || 'v1.4.2-bad');
     const timeoutMs = Number(opts.upstreamTimeoutMs || 50);
 
+    state.previousVersion = state.version;
     state.previousSha = previousSha;
     state.commitSha = commitSha;
     state.version = version;
@@ -489,14 +493,21 @@ export function createDemoService(options) {
       commitSha: state.commitSha,
       upstreamTimeoutMs: state.upstreamTimeoutMs,
     };
-    state.version = state.baselineVersion;
-    state.commitSha = targetSha || state.previousSha || state.baselineCommitSha;
+    const resolvedSha = targetSha || state.previousSha || state.baselineCommitSha;
+    const targetVersion =
+      resolvedSha === state.baselineCommitSha
+        ? state.baselineVersion
+        : state.previousVersion || state.baselineVersion;
+    state.previousVersion = before.version;
+    state.version = targetVersion;
+    state.commitSha = resolvedSha;
     state.previousSha = before.commitSha;
     state.upstreamTimeoutMs = state.baselineUpstreamTimeoutMs;
     if ('strict_payment_timeout' in state.featureFlags) {
       state.featureFlags.strict_payment_timeout = false;
     }
     state.activeChaos.bad_deploy = null;
+    state.rollbackCount += 1;
     const after = {
       version: state.version,
       commitSha: state.commitSha,
@@ -504,6 +515,20 @@ export function createDemoService(options) {
     };
     log('info', 'deploy_rolled_back', 'rolled back service version', { before, after });
     return { before, after };
+  }
+
+  function clearRuntimeChaos() {
+    stopCpuSpike();
+    stopMemoryLeak();
+    if (dbAutoStopTimer) clearTimeout(dbAutoStopTimer);
+    if (errorAutoStopTimer) clearTimeout(errorAutoStopTimer);
+    if (latencyAutoStopTimer) clearTimeout(latencyAutoStopTimer);
+    dbAutoStopTimer = null;
+    errorAutoStopTimer = null;
+    latencyAutoStopTimer = null;
+    state.activeChaos.db_slowdown = null;
+    state.activeChaos.error_rate = null;
+    state.activeChaos.latency = null;
   }
 
   function stopChaosMode(mode) {
@@ -564,6 +589,7 @@ export function createDemoService(options) {
     return {
       service: state.service,
       version: state.version,
+      previousVersion: state.previousVersion,
       commitSha: state.commitSha,
       previousSha: state.previousSha,
       replicas: state.replicas,
@@ -576,6 +602,8 @@ export function createDemoService(options) {
       ready: state.ready,
       startedAt: state.startedAt,
       lastRestartAt: state.lastRestartAt,
+      restartCount: state.restartCount,
+      rollbackCount: state.rollbackCount,
       timestamp: new Date().toISOString(),
     };
   }
@@ -756,6 +784,14 @@ export function createDemoService(options) {
     lines.push('# TYPE demo_replicas gauge');
     lines.push(`demo_replicas{service="${escapeLabel(name)}"} ${state.replicas}`);
 
+    lines.push('# HELP demo_restarts_total Total control-API soft restarts executed');
+    lines.push('# TYPE demo_restarts_total counter');
+    lines.push(`demo_restarts_total{service="${escapeLabel(name)}"} ${state.restartCount}`);
+
+    lines.push('# HELP demo_rollbacks_total Total control-API deploy rollbacks executed');
+    lines.push('# TYPE demo_rollbacks_total counter');
+    lines.push(`demo_rollbacks_total{service="${escapeLabel(name)}"} ${state.rollbackCount}`);
+
     lines.push('# HELP demo_feature_flag_enabled Feature flag state');
     lines.push('# TYPE demo_feature_flag_enabled gauge');
     for (const [flagKey, enabled] of Object.entries(state.featureFlags)) {
@@ -912,41 +948,75 @@ export function createDemoService(options) {
         return;
       }
 
+      // Accept both flat payloads and executor's `{ service, targetVersion, params: {...} }` envelope.
+      const params =
+        body && typeof body.params === 'object' && body.params !== null ? body.params : {};
+
       if (pathname === '/_control/rollback') {
-        const result = rollbackDeploy(
-          typeof body.targetSha === 'string' ? body.targetSha : undefined,
-        );
-        sendJson(res, 200, { ok: true, demoOnly: true, action: 'rollback', ...result });
+        const rawSha =
+          typeof body.targetSha === 'string'
+            ? body.targetSha
+            : typeof params.targetSha === 'string'
+              ? params.targetSha
+              : typeof body.targetVersion === 'string'
+                ? body.targetVersion
+                : undefined;
+        const trimmedSha = rawSha ? rawSha.trim() : undefined;
+        if (trimmedSha && !/^[a-fA-F0-9]{7,40}$/.test(trimmedSha)) {
+          sendJson(res, 400, { error: 'invalid_target_sha' });
+          return;
+        }
+        const result = rollbackDeploy(trimmedSha);
+        sendJson(res, 200, {
+          ok: true,
+          demoOnly: true,
+          action: 'rollback',
+          summary: `Rolled back ${name} from ${result.before.commitSha} to ${result.after.commitSha}`,
+          ...result,
+          status: getStatusPayload(),
+        });
         return;
       }
 
       if (pathname === '/_control/restart') {
-        stopChaosMode('none');
+        clearRuntimeChaos();
+        state.ready = true;
+        state.restartCount += 1;
         state.lastRestartAt = new Date().toISOString();
-        log('info', 'service_restarted', 'soft demo restart executed', {
-          reason: typeof body.reason === 'string' ? body.reason : 'control_api',
-        });
+        const reason =
+          typeof body.reason === 'string'
+            ? body.reason
+            : typeof params.reason === 'string'
+              ? params.reason
+              : 'control_api';
+        log('info', 'service_restarted', 'soft demo restart executed', { reason });
         sendJson(res, 200, {
           ok: true,
           demoOnly: true,
           action: 'restart',
+          reason,
+          summary: `Restarted ${name} (restartCount=${state.restartCount})`,
           status: getStatusPayload(),
         });
         return;
       }
 
       if (pathname === '/_control/feature-flag') {
-        const flagKey = String(body.flagKey || '');
-        if (!/^[a-z0-9_.-]{1,64}$/.test(flagKey) || typeof body.enabled !== 'boolean') {
+        const rawFlagKey =
+          typeof body.flagKey === 'string' ? body.flagKey : params.flagKey;
+        const rawEnabled =
+          typeof body.enabled === 'boolean' ? body.enabled : params.enabled;
+        const flagKey = String(rawFlagKey || '');
+        if (!/^[a-z0-9_.-]{1,64}$/.test(flagKey) || typeof rawEnabled !== 'boolean') {
           sendJson(res, 400, { error: 'invalid_feature_flag_payload' });
           return;
         }
         const previous = Boolean(state.featureFlags[flagKey]);
-        state.featureFlags[flagKey] = body.enabled;
-        log('info', 'feature_flag_updated', `feature flag ${flagKey} set to ${body.enabled}`, {
+        state.featureFlags[flagKey] = rawEnabled;
+        log('info', 'feature_flag_updated', `feature flag ${flagKey} set to ${rawEnabled}`, {
           flag_key: flagKey,
           previous,
-          enabled: body.enabled,
+          enabled: rawEnabled,
         });
         sendJson(res, 200, {
           ok: true,
@@ -954,13 +1024,17 @@ export function createDemoService(options) {
           action: 'feature_flag',
           flagKey,
           previous,
-          enabled: body.enabled,
+          enabled: rawEnabled,
+          summary: `Set feature flag ${flagKey}=${rawEnabled} on ${name} (was ${previous})`,
+          status: getStatusPayload(),
         });
         return;
       }
 
       if (pathname === '/_control/scale') {
-        const target = Number(body.targetReplicas);
+        const rawTarget =
+          body.targetReplicas !== undefined ? body.targetReplicas : params.targetReplicas;
+        const target = Number(rawTarget);
         if (!Number.isInteger(target) || target < 1 || target > 10) {
           sendJson(res, 400, { error: 'invalid_replica_count', min: 1, max: 10 });
           return;
@@ -977,6 +1051,8 @@ export function createDemoService(options) {
           action: 'scale',
           previousReplicas,
           targetReplicas: target,
+          summary: `Scaled ${name} replicas from ${previousReplicas} to ${target}`,
+          status: getStatusPayload(),
         });
         return;
       }

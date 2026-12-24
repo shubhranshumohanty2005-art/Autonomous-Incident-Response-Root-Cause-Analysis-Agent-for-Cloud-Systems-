@@ -1,0 +1,149 @@
+{
+  "scenario_id": "uv2_06_benign_deploy_vs_heap_leak",
+  "split": "unseen_v2",
+  "category": "misleading_deploy",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "payment",
+  "culprit_services": [
+    "payment"
+  ],
+  "root_cause_type": "memory_leak",
+  "expected_action": "restart",
+  "expected_action_params": {
+    "service": "payment",
+    "reason": "Memory leak sustained growth above threshold"
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.44,
+        "cpu_ratio": 0.29,
+        "memory_mb": 35.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.03,
+        "latency_p95_ms": 380.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 55,
+        "log_novelty_score": 0.41,
+        "new_error_templates": 1,
+        "deploy_recent": true,
+        "deploy_age_sec": 180,
+        "deploy_sha": "a1b2c3d4e5f6",
+        "deploy_message": "chore(gateway): tighten CORS allowlist headers",
+        "log_samples": [
+          "INFO CORS allowlist loaded"
+        ],
+        "trace_error_ratio": 0.03,
+        "similar_incident_score": 0.08,
+        "previous_sha": "01b2c3d4e5f6"
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.09,
+        "cpu_ratio": 0.16,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.002,
+        "latency_p95_ms": 34.0,
+        "db_query_p95_ms": 13.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.002,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.49,
+        "cpu_ratio": 0.26,
+        "memory_mb": 33.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.04,
+        "latency_p95_ms": 620.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 40,
+        "log_novelty_score": 0.15,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN payment charge latency rising"
+        ],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.81,
+        "cpu_ratio": 0.39,
+        "memory_mb": 89.0,
+        "memory_growth_mb_per_min": 4.6,
+        "error_rate": 0.05,
+        "latency_p95_ms": 590.0,
+        "db_query_p95_ms": 45.0,
+        "onset_offset_sec": 8,
+        "log_novelty_score": 0.72,
+        "new_error_templates": 2,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN container memory rss_mb=89.0 target_mb=88",
+          "ERROR allocation pressure triggering GC pauses"
+        ],
+        "trace_error_ratio": 0.05,
+        "similar_incident_score": 0.71
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "MemoryLeak",
+        "service": "payment",
+        "severity": "high",
+        "starts_at_offset_sec": 8
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "medium",
+        "starts_at_offset_sec": 40
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "info",
+        "starts_at_offset_sec": 55
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Gateway had a routine CORS header deploy 180s ago, while payment slowly leaked buffer memory triggering GC stalls and restart requirement."
+}

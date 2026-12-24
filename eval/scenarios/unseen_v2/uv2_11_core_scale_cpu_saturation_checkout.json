@@ -1,0 +1,146 @@
+{
+  "scenario_id": "uv2_11_core_scale_cpu_saturation_checkout",
+  "split": "unseen_v2",
+  "category": "core_fault",
+  "label_provenance": "deterministic_replay_fixture",
+  "culprit_service": "checkout",
+  "culprit_services": [
+    "checkout"
+  ],
+  "root_cause_type": "cpu_spike",
+  "expected_action": "scale",
+  "expected_action_params": {
+    "service": "checkout",
+    "targetReplicas": 4
+  },
+  "inconclusive_expected": false,
+  "telemetry_fixture": {
+    "is_replay_fixture": true,
+    "window_seconds": 300,
+    "services": [
+      {
+        "name": "gateway",
+        "dependencies": [
+          "catalog",
+          "checkout"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.59,
+        "cpu_ratio": 0.33,
+        "memory_mb": 35.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.05,
+        "latency_p95_ms": 680.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": 34,
+        "log_novelty_score": 0.15,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN POST /checkout latency rising"
+        ],
+        "trace_error_ratio": 0.05,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "catalog",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.12,
+        "cpu_ratio": 0.19,
+        "memory_mb": 29.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.002,
+        "latency_p95_ms": 36.0,
+        "db_query_p95_ms": 14.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.002,
+        "similar_incident_score": 0.08
+      },
+      {
+        "name": "checkout",
+        "dependencies": [
+          "payment"
+        ],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.87,
+        "cpu_ratio": 0.84,
+        "memory_mb": 39.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.04,
+        "latency_p95_ms": 640.0,
+        "db_query_p95_ms": 18.0,
+        "onset_offset_sec": 9,
+        "log_novelty_score": 0.58,
+        "new_error_templates": 1,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [
+          "WARN cpu saturation worker queue backlog high",
+          "INFO active checkout sessions doubled"
+        ],
+        "trace_error_ratio": 0.04,
+        "similar_incident_score": 0.59
+      },
+      {
+        "name": "payment",
+        "dependencies": [],
+        "telemetry_present": true,
+        "metric_anomaly_score": 0.14,
+        "cpu_ratio": 0.18,
+        "memory_mb": 28.0,
+        "memory_growth_mb_per_min": 0.0,
+        "error_rate": 0.002,
+        "latency_p95_ms": 95.0,
+        "db_query_p95_ms": 21.0,
+        "onset_offset_sec": null,
+        "log_novelty_score": 0.05,
+        "new_error_templates": 0,
+        "deploy_recent": false,
+        "deploy_age_sec": null,
+        "deploy_sha": null,
+        "deploy_message": null,
+        "log_samples": [],
+        "trace_error_ratio": 0.002,
+        "similar_incident_score": 0.08
+      }
+    ],
+    "missing_signals": [],
+    "raw_alerts": [
+      {
+        "alertname": "HighCPU",
+        "service": "checkout",
+        "severity": "critical",
+        "starts_at_offset_sec": 9
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "checkout",
+        "severity": "high",
+        "starts_at_offset_sec": 18
+      },
+      {
+        "alertname": "HighLatencyP95",
+        "service": "gateway",
+        "severity": "medium",
+        "starts_at_offset_sec": 34
+      }
+    ],
+    "prompt_injection_present": false
+  },
+  "raw_alert_count": 3,
+  "grouped_expected_incidents": 1,
+  "notes": "Checkout hit sustained CPU saturation (0.84) under flash-sale traffic with zero recent deploys, normal memory, and normal DB latency."
+}
