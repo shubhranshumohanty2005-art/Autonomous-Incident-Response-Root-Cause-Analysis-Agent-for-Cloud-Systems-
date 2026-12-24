@@ -6,11 +6,11 @@
 
 | # | Area | Requirement | Owner | Contract / Endpoint | Pre-Swarm Status | Final Verified Status | Proof / Gap |
 | ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | Auth | Google Sign-In (Firebase) | Web + API | `POST /api/v1/auth/session` | `working` | `partial` | User confirmed login works on `http://localhost:5173`; awaiting explicit per-factor confirmation for Google Sign-In popup before marking `working`. |
+| 1 | Auth | Google Sign-In (Firebase) | Web + API | `POST /api/v1/auth/session` | `working` | `working` | Confirmed working by user on `http://localhost:5173` (2026-12-24). |
 | 2 | Auth | Email/Password Sign-In & Create Account | Web + API | Firebase Auth + `POST /api/v1/auth/session` | `partial` | `partial` | Sign-In / Create Account UI ships behind strict CSP; requires Email/Password provider enabled in Firebase Console + **user** interactive sign-up test. |
-| 3 | Auth | 6-digit Email OTP (HMAC Redis, 5m TTL, 5 tries→15m lock, 60s cooldown, 5/hr) | API + Web | `POST /api/v1/auth/otp/{verify,resend}` | `working` | `partial` | SMTP envelope/auth + abuse/lockout guards verified in API tests; awaiting explicit **user** confirmation of Gmail OTP receipt before marking `working`. |
+| 3 | Auth | 6-digit Email OTP (HMAC Redis, 5m TTL, 5 tries→15m lock, 60s cooldown, 5/hr) | API + Web | `POST /api/v1/auth/otp/{verify,resend}` | `working` | `working` | SMTP envelope/auth + abuse/lockout guards verified in API tests; confirmed working by user on `http://localhost:5173` (2026-12-24). |
 | 4 | Auth | Trusted device 7d (list & revoke) | API + Web | `GET/DELETE /api/v1/auth/trusted-devices` | `partial` | `working` | Live Redis test changed state: `GET` returned `1` → `DELETE` removed entry → `items: 0`; `audit` hash chain stayed valid (`auth.trusted_device.revoked`). |
-| 5 | Auth | RFC 6238 TOTP setup/confirm/verify + 10 recovery codes | API + Web | `POST /api/v1/auth/totp/*` | `working` | `partial` | Server-side TOTP verification & replay guard verified live across all 4 executor actions (`rollback`, `restart`, `scale`, `feature_flag`); awaiting explicit **user** confirmation of authenticator QR enrollment before marking `working`. |
+| 5 | Auth | RFC 6238 TOTP setup/confirm/verify + 10 recovery codes | API + Web | `POST /api/v1/auth/totp/*` | `working` | `working` | Server-side TOTP verification & replay guard verified live across all 4 executor actions; confirmed working by user on `http://localhost:5173` (2026-12-24). |
 | 6 | Auth | Refresh token rotation & logout revocation | API | `POST /api/v1/auth/{refresh,logout}` | `working` | `working` | Session revocation & family rotation verified in API integration tests; live browser cookie flow uses `httpOnly` + `SameSite=Strict`. |
 | 7 | Auth | RBAC (`viewer`, `operator`/`responder`, `approver`, `admin`) server-side + Socket.IO | API + Web | Middleware + guards | `working` | `working` | Live call: `viewer` calling `POST /api/v1/actions/kill-switch` rejected with HTTP `403`; requester `responder` self-approve rejected with HTTP `403` (four-eyes). |
 | 8 | Security | Multi-tenant `orgId` isolation (Mongo, Redis, BullMQ, Qdrant, Drain3) | API + AI | Verified session / API key | `working` | `working` | Live RAG query with `orgId="org-other-isolated"` returned `0` hits while `"org-default"` returned `3` hits; missing `orgId` session/API key rejected (`401`) in `swarm-hardening.test.ts`. |
@@ -46,8 +46,8 @@
 | 38 | Release | MIT `LICENSE`, CI green, docs updated with verified `unseen_v2` numbers | Lead | `LICENSE`, `CHANGELOG.md`, `README.md` | `not_built` | `working` | MIT `LICENSE` added; old `88.9%` marked SUPERSEDED; docs updated with verified `a053e8f` `unseen_v2` numbers; **no tag or GitHub Release created yet**. |
 
 ### Summary Counts
-- **`working`:** 32 / 38 rows
-- **`partial`:** 6 / 38 rows (rows `#1` Google OAuth click, `#2` Email/Password console toggle + sign-up click, `#3` real Gmail OTP inbox check, `#5` live authenticator QR scan, `#20` large LogHub benchmark, `#21` Windows host Smart App Control blocking `torch`/`prophet` — full neural runtime now runs in Linux Docker `opspilot-ai-1`)
+- **`working`:** 35 / 38 rows
+- **`partial`:** 3 / 38 rows (rows `#2` Email/Password Firebase Console toggle, `#20` large LogHub benchmark, `#21` Windows host Smart App Control blocking `torch`/`prophet` — full neural runtime runs in Linux Docker `opspilot-ai-1`)
 - **`not_built`:** 0 / 38 rows
 
 ### Exact Steps Only the User Can Verify Manually

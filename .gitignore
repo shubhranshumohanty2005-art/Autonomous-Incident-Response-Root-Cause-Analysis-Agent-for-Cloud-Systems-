@@ -51,3 +51,7 @@ Thumbs.db
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# Launcher runtime PID files
+.opspilot-pids.json
+.opspilot-web.pid

@@ -2,7 +2,7 @@
 
 All notable changes to OpsPilot are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — `v1.0.0-demo` (Pending Approval; Not Yet Tagged)
+## [1.0.0] — 2026-12-24 (Tagged `v1.0.0`)
 
 ### Added
 - **Wave 4 Hardening & Real-Stack Feature Parity (merged through `a053e8f`)**:
