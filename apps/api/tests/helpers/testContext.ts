@@ -194,6 +194,7 @@ export async function createTestContext(
     const csrfToken = generateOpaqueToken(24);
     const payload: StoredSession = {
       userId: user._id.toString(),
+      orgId: user.orgId,
       firebaseUid: user.firebaseUid,
       email: user.email,
       name: user.name,

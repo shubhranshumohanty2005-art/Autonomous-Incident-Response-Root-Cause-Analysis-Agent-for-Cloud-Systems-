@@ -14,6 +14,8 @@ describe('Wave 2: AI orchestration bridge and Executor HTTP handoff', () => {
   let aiServer: HttpServer;
   let aiUrl: string;
   const receivedHeaders: Array<string | undefined> = [];
+  const receivedBodies: Record<string, unknown>[] = [];
+  let investigateResponseOverride: Record<string, unknown> | null = null;
 
   beforeAll(async () => {
     aiServer = createServer((req, res) => {
@@ -24,60 +26,64 @@ describe('Wave 2: AI orchestration bridge and Executor HTTP handoff', () => {
       });
       req.on('end', () => {
         const body = raw ? JSON.parse(raw) : {};
+        receivedBodies.push({ url: req.url, body });
         res.setHeader('Content-Type', 'application/json');
 
         if (req.url === '/internal/investigate') {
           res.end(
-            JSON.stringify({
-              inconclusive: false,
-              rootCause: 'Bad deploy leaked token gsk_1234567890abcdefghijklmnop',
-              confidence: 0.87,
-              summary: 'Checkout latency jumped after deploy.',
-              evidence: [
-                {
-                  type: 'log',
-                  query: '{service="checkout"}',
-                  excerpt: 'DB auth error password=MySecretPass',
-                  sourceRef: 'loki:stream-1',
-                  service: 'checkout',
-                },
-              ],
-              hypotheses: [
-                {
-                  culprit: 'checkout deploy v2',
-                  summary: 'Timeout regression',
-                  score: 0.87,
-                  rank: 1,
-                  scoreBreakdown: {
-                    anomalyStrength: 0.9,
-                    onsetOrder: 0.9,
-                    graphPosition: 0.8,
-                    deployProximity: 1,
-                    logNovelty: 0.7,
-                    similarIncident: 0.5,
+            JSON.stringify(
+              investigateResponseOverride ?? {
+                verdict: 'fault',
+                inconclusive: false,
+                rootCause: 'Bad deploy leaked token gsk_1234567890abcdefghijklmnop',
+                confidence: 0.87,
+                summary: 'Checkout latency jumped after deploy.',
+                evidence: [
+                  {
+                    type: 'log',
+                    query: '{service="checkout"}',
+                    excerpt: 'DB auth error password=MySecretPass',
+                    sourceRef: 'loki:stream-1',
+                    service: 'checkout',
                   },
-                  evidenceIds: [],
-                  criticStatus: 'supported',
+                ],
+                hypotheses: [
+                  {
+                    culprit: 'checkout deploy v2',
+                    summary: 'Timeout regression',
+                    score: 0.87,
+                    rank: 1,
+                    scoreBreakdown: {
+                      anomalyStrength: 0.9,
+                      onsetOrder: 0.9,
+                      graphPosition: 0.8,
+                      deployProximity: 1,
+                      logNovelty: 0.7,
+                      similarIncident: 0.5,
+                    },
+                    evidenceIds: [],
+                    criticStatus: 'supported',
+                  },
+                ],
+                agentSteps: [
+                  {
+                    agent: 'planner',
+                    provider: 'ollama',
+                    model: 'llama3.2',
+                    outputSummary: 'Planned parallel telemetry checks',
+                    tokens: 150,
+                    latencyMs: 320,
+                    status: 'succeeded',
+                    stepIndex: 0,
+                  },
+                ],
+                proposedAction: {
+                  type: 'rollback',
+                  risk: 'high',
+                  params: { service: 'checkout', targetSha: 'aaa1111' },
                 },
-              ],
-              agentSteps: [
-                {
-                  agent: 'planner',
-                  provider: 'ollama',
-                  model: 'llama3.2',
-                  outputSummary: 'Planned parallel telemetry checks',
-                  tokens: 150,
-                  latencyMs: 320,
-                  status: 'succeeded',
-                  stepIndex: 0,
-                },
-              ],
-              proposedAction: {
-                type: 'rollback',
-                risk: 'high',
-                params: { service: 'checkout', targetSha: 'aaa1111' },
               },
-            }),
+            ),
           );
           return;
         }
@@ -138,6 +144,8 @@ describe('Wave 2: AI orchestration bridge and Executor HTTP handoff', () => {
   beforeEach(async () => {
     await ctx.resetDb();
     receivedHeaders.length = 0;
+    receivedBodies.length = 0;
+    investigateResponseOverride = null;
   });
 
   afterAll(async () => {
@@ -194,5 +202,81 @@ describe('Wave 2: AI orchestration bridge and Executor HTTP handoff', () => {
     const pmDoc = await PostmortemModel.findById(pmId);
     expect(pmDoc?.status).toBe('draft');
     expect(pmDoc?.orgId).toBe('org-ai');
+
+    // Verify strict InvestigationInput(extra='forbid') payload keys sent to /internal/investigate
+    const invCall = receivedBodies.find((b) => b['url'] === '/internal/investigate');
+    const invBody = invCall?.['body'] as Record<string, unknown>;
+    expect(invBody).toBeDefined();
+    expect(invBody).not.toHaveProperty('severity');
+    expect(invBody).not.toHaveProperty('startedAt');
+    expect(invBody).toHaveProperty('timeRange');
+    expect(invBody).toHaveProperty('serviceDependencies');
+    expect(invBody).toHaveProperty('alerts');
+    expect(invBody).toHaveProperty('deployments');
+    expect(invBody).toHaveProperty('logs');
+    expect(invBody).toHaveProperty('metrics');
+    expect(invBody).toHaveProperty('traces');
+    expect(invBody['missingSignals']).toEqual(['metrics', 'logs', 'traces']);
+
+    // Verify PostmortemGenerateInput includes title/impact/timeline/evidenceIds/actionsTaken
+    const pmCall = receivedBodies.find((b) => b['url'] === '/internal/postmortem/generate');
+    const pmBody = pmCall?.['body'] as Record<string, unknown>;
+    expect(pmBody['title']).toBe('Checkout latency spike');
+    expect(pmBody).toHaveProperty('impact');
+    expect(pmBody).toHaveProperty('timeline');
+    expect(pmBody).toHaveProperty('evidenceIds');
+    expect(pmBody).toHaveProperty('actionsTaken');
+  });
+
+  it('handles verdict=no_incident and proposedAction.type=none accurately', async () => {
+    const incident = await IncidentModel.create({
+      orgId: 'org-ai',
+      title: 'Quiet control window',
+      severity: 'low',
+      status: 'open',
+      services: ['catalog'],
+      startedAt: new Date(),
+      alertCount: 0,
+    });
+    const bridge = new AiServiceBridge({
+      AI_SERVICE_URL: aiUrl,
+      INTERNAL_SERVICE_TOKEN: ctx.env.INTERNAL_SERVICE_TOKEN,
+    });
+
+    investigateResponseOverride = {
+      verdict: 'no_incident',
+      inconclusive: false,
+      rootCause: null,
+      confidence: 0.9,
+      summary: 'All telemetry nominal.',
+      proposedAction: { type: 'none', risk: 'low', params: {} },
+    };
+    await bridge.runInvestigation({ orgId: 'org-ai', incidentId: incident._id.toString() });
+    const afterNoInc = await IncidentModel.findById(incident._id);
+    expect(afterNoInc?.status).toBe('resolved');
+    expect(afterNoInc?.inconclusive).toBe(false);
+    expect(afterNoInc?.rootCause).toBeNull();
+
+    const faultNoAction = await IncidentModel.create({
+      orgId: 'org-ai',
+      title: 'Minor degradation',
+      severity: 'medium',
+      status: 'open',
+      services: ['catalog'],
+      startedAt: new Date(),
+      alertCount: 1,
+    });
+    investigateResponseOverride = {
+      verdict: 'fault',
+      inconclusive: false,
+      rootCause: 'Transient GC pause',
+      confidence: 0.6,
+      summary: 'Observe before acting.',
+      proposedAction: { type: 'none', risk: 'low', params: {} },
+    };
+    await bridge.runInvestigation({ orgId: 'org-ai', incidentId: faultNoAction._id.toString() });
+    const afterFaultNone = await IncidentModel.findById(faultNoAction._id);
+    expect(afterFaultNone?.status).toBe('investigating');
+    expect(afterFaultNone?.inconclusive).toBe(false);
   });
 });

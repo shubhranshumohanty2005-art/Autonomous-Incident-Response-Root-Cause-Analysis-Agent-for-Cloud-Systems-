@@ -104,33 +104,36 @@ describe('Socket.IO authenticated real-time server and RBAC rooms', () => {
     const createdPromise = new Promise<string>((resolve) =>
       viewerSock.once(SOCKET_EVENTS.INCIDENT_CREATED, (p) => resolve(p.incident.id)),
     );
-    emitter.emitIncidentCreated(sampleIncident);
+    emitter.emitIncidentCreated(sampleIncident, 'org-default');
     expect(await createdPromise).toBe('inc-sock-1');
 
     // 2. incident.updated
     const updatedPromise = new Promise<string>((resolve) =>
       operatorSock.once(SOCKET_EVENTS.INCIDENT_UPDATED, (p) => resolve(p.incident.status)),
     );
-    emitter.emitIncidentUpdated({ ...sampleIncident, status: 'investigating' }, 'open');
+    emitter.emitIncidentUpdated({ ...sampleIncident, status: 'investigating' }, 'open', 'org-default');
     expect(await updatedPromise).toBe('investigating');
 
     // 3. agent.step reaches subscribed viewer
     const stepPromise = new Promise<string>((resolve) =>
       viewerSock.once(SOCKET_EVENTS.AGENT_STEP, (p) => resolve(p.step.agent)),
     );
-    emitter.emitAgentStep({
-      id: 'step-1',
-      incidentId: 'inc-sock-1',
-      agent: 'logs',
-      provider: 'recorded',
-      model: 'test-model',
-      outputSummary: 'Found timeout spike',
-      tokens: 120,
-      latencyMs: 250,
-      status: 'succeeded',
-      stepIndex: 0,
-      startedAt: now,
-    });
+    emitter.emitAgentStep(
+      {
+        id: 'step-1',
+        incidentId: 'inc-sock-1',
+        agent: 'logs',
+        provider: 'recorded',
+        model: 'test-model',
+        outputSummary: 'Found timeout spike',
+        tokens: 120,
+        latencyMs: 250,
+        status: 'succeeded',
+        stepIndex: 0,
+        startedAt: now,
+      },
+      'org-default',
+    );
     expect(await stepPromise).toBe('logs');
 
     // 4. chat.token scoped to target user
@@ -138,6 +141,7 @@ describe('Socket.IO authenticated real-time server and RBAC rooms', () => {
       viewerSock.once(SOCKET_EVENTS.CHAT_TOKEN, (p) => resolve(p.delta)),
     );
     emitter.emitChatToken({
+      orgId: 'org-default',
       sessionId: 'chat-1',
       messageId: 'msg-1',
       delta: 'hello',
@@ -159,7 +163,7 @@ describe('Socket.IO authenticated real-time server and RBAC rooms', () => {
     const actionPendingPromise = new Promise<string>((resolve) =>
       operatorSock.once(SOCKET_EVENTS.ACTION_PENDING, (p) => resolve(p.action.id)),
     );
-    emitter.emitActionPending(sampleAction);
+    emitter.emitActionPending(sampleAction, 'org-default');
     expect(await actionPendingPromise).toBe('act-sock-1');
     await new Promise((r) => setTimeout(r, 80));
     expect(viewerGotAction).toBe(false);
@@ -168,7 +172,7 @@ describe('Socket.IO authenticated real-time server and RBAC rooms', () => {
     const actionUpdatedPromise = new Promise<string>((resolve) =>
       operatorSock.once(SOCKET_EVENTS.ACTION_UPDATED, (p) => resolve(p.action.status)),
     );
-    emitter.emitActionUpdated({ ...sampleAction, status: 'approved' }, 'pending');
+    emitter.emitActionUpdated({ ...sampleAction, status: 'approved' }, 'pending', 'org-default');
     expect(await actionUpdatedPromise).toBe('approved');
 
     viewerSock.close();

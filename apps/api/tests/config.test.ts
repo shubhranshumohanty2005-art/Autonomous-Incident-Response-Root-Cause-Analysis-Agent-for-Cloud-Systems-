@@ -7,6 +7,7 @@ const BASE_PROD_ENV = {
   API_PORT: '4000',
   CORS_ORIGINS: 'https://opspilot.example.com',
   AI_SERVICE_URL: 'http://ai:8000',
+  EXECUTOR_SERVICE_URL: 'http://executor:4012',
   INTERNAL_SERVICE_TOKEN: 'a'.repeat(48),
   WEBHOOK_HMAC_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48),
@@ -88,5 +89,21 @@ describe('Config loader (env.ts)', () => {
     });
     expect(env.OTP_EMAIL_TRANSPORT).toBe('console');
     expect(env.COOKIE_SECURE).toBe(false);
+  });
+
+  it('rejects localhost AI_SERVICE_URL or EXECUTOR_SERVICE_URL in production', () => {
+    expect(() =>
+      loadEnv({
+        ...BASE_PROD_ENV,
+        AI_SERVICE_URL: 'http://localhost:8000',
+      }),
+    ).toThrow(/AI_SERVICE_URL must not default to localhost/i);
+
+    expect(() =>
+      loadEnv({
+        ...BASE_PROD_ENV,
+        EXECUTOR_SERVICE_URL: 'http://127.0.0.1:4012',
+      }),
+    ).toThrow(/EXECUTOR_SERVICE_URL must not default to localhost/i);
   });
 });
