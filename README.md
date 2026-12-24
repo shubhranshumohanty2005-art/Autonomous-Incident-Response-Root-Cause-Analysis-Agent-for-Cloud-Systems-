@@ -129,7 +129,7 @@ opspilot/
 - [Feature Matrix (Verified Status)](docs/feature-matrix.md)
 - [5-Minute Demo Script & Judge Q&A](docs/demo.md)
 - [Changelog](CHANGELOG.md) · [Release Notes (`v1.0.0-demo`)](docs/release-notes/v1.0.0-demo.md)
-- [License (MIT)](LICENSE) · [Security Policy](SECURITY.md) · [Contributing Guide](CONTRIBUTING.md)
+- [License (MIT)](LICENSE) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Contributing Guide](CONTRIBUTING.md)
 - [OpenAPI 3.1 Spec](docs/api/openapi.yaml) · [Spec](docs/SPEC.md) · [Data Model](docs/DATA-MODEL.md)
 - [Threat Model](docs/THREAT-MODEL.md) · [Security Review](docs/security-review.md)
 - [Release Checklist](docs/RELEASE-CHECKLIST.md) · [Operations](docs/OPERATIONS.md)
