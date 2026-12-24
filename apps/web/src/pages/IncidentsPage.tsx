@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RotateCcw, Search } from 'lucide-react';
-import type { Incident, IncidentStatus, Severity } from '@opspilot/shared';
+import type { IncidentStatus, Severity } from '@opspilot/shared';
+import type { Incident } from '@/api/types';
 import { useIncidentsQuery, useServicesQuery } from '@/api/queries';
 import { formatPercent, formatTimestamp } from '@/lib/format';
 import { useUiStore } from '@/stores/uiStore';
@@ -17,6 +18,7 @@ import {
   MockBanner,
   Select,
   SeverityPill,
+  VerdictPill,
   type DataTableColumn,
 } from '@/components/ui';
 
@@ -60,9 +62,13 @@ export function IncidentsPage() {
       header: 'Incident',
       render: (inc) => (
         <div className="min-w-[180px] max-w-xs space-y-0.5">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-fg truncate">{inc.title}</span>
-            {inc.inconclusive && <Badge tone="warn">Inconclusive</Badge>}
+            {inc.verdict ? (
+              <VerdictPill verdict={inc.verdict} />
+            ) : (
+              inc.inconclusive && <Badge tone="warn">Inconclusive</Badge>
+            )}
           </div>
           <p className="font-mono text-[11px] text-fg-muted">{inc.id}</p>
         </div>

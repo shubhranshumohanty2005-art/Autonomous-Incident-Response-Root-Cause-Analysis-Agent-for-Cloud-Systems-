@@ -43,7 +43,8 @@ export function EvaluationPage() {
   const timezone = useUiStore((s) => s.timezone);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [label, setLabel] = useState('Baseline Recorded Replay');
+  const [label, setLabel] = useState('');
+  const [provider, setProvider] = useState<EvalRun['config']['provider']>('recorded');
   const [mode, setMode] = useState<'multi_agent' | 'single_agent'>('multi_agent');
   const [ragEnabled, setRagEnabled] = useState(true);
 
@@ -64,6 +65,7 @@ export function EvaluationPage() {
   }
 
   const runs = runsQuery.data?.items ?? [];
+  const hasActiveRuns = runs.some((r) => r.status === 'queued' || r.status === 'running');
   const completedRuns = runs.filter((r) => r.status === 'completed');
 
   const avgMetric = (subset: EvalRun[], getter: (r: EvalRun) => number): number => {
@@ -210,6 +212,11 @@ export function EvaluationPage() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl font-bold tracking-tight text-fg">Evaluation Harness</h1>
             <MockBanner />
+            {hasActiveRuns && (
+              <Badge tone="accent" className="font-mono">
+                Live polling active
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-fg-muted mt-1">
             Measured root-cause accuracy, citation validity, latency, and token budgets. Only
@@ -395,8 +402,13 @@ export function EvaluationPage() {
               disabled={!label.trim()}
               onClick={() => {
                 triggerMutation.mutate(
-                  { label: label.trim(), mode, ragEnabled },
-                  { onSuccess: () => setModalOpen(false) },
+                  { label: label.trim(), provider, mode, ragEnabled },
+                  {
+                    onSuccess: () => {
+                      setLabel('');
+                      setModalOpen(false);
+                    },
+                  },
                 );
               }}
             >
@@ -408,7 +420,25 @@ export function EvaluationPage() {
         <div className="space-y-4">
           <label className="block space-y-1">
             <span className="text-xs font-medium text-fg-secondary">Run label</span>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} />
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g., Multi-Agent RAG Replay"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-fg-secondary">Model provider</span>
+            <Select
+              aria-label="Evaluation provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value as EvalRun['config']['provider'])}
+            >
+              <option value="recorded">recorded (offline replay)</option>
+              <option value="ollama">ollama (local)</option>
+              <option value="groq">groq (cloud opt-in)</option>
+              <option value="nvidia">nvidia (cloud opt-in)</option>
+              <option value="routed">routed (multi-provider)</option>
+            </Select>
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-fg-secondary">Agent mode</span>

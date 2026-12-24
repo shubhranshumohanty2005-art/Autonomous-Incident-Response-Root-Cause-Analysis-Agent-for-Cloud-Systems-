@@ -34,6 +34,7 @@ import {
   MockBanner,
   PageSkeleton,
   SeverityPill,
+  VerdictPill,
 } from '@/components/ui';
 import { useUiStore } from '@/stores/uiStore';
 
@@ -222,7 +223,11 @@ export function OverviewPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <SeverityPill severity={inc.severity} />
                         <span className="font-mono text-[11px] text-fg-muted">{inc.id}</span>
-                        {inc.inconclusive && <Badge tone="warn">Inconclusive</Badge>}
+                        {inc.verdict ? (
+                          <VerdictPill verdict={inc.verdict} />
+                        ) : (
+                          inc.inconclusive && <Badge tone="warn">Inconclusive</Badge>
+                        )}
                       </div>
                       <p className="text-sm font-medium text-fg truncate">{inc.title}</p>
                       <p className="text-xs text-fg-muted">

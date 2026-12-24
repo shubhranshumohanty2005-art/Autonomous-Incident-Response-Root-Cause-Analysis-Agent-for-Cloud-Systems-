@@ -13,6 +13,7 @@ import {
   Fingerprint,
   GitCompare,
   KeyRound,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -36,7 +37,9 @@ import {
   useReinvestigateMutation,
   useRejectActionMutation,
   useResolveIncidentMutation,
+  useServicesQuery,
 } from '@/api/queries';
+import { DryRunActionModal } from '@/components/actions/DryRunActionModal';
 import { formatCountdown, formatDurationMs, formatPercent, formatTimestamp } from '@/lib/format';
 import { hasRequiredRole, isSamePrincipal, requiredRoleForRisk } from '@/lib/severity';
 import { subscribeIncident, unsubscribeIncident } from '@/lib/socket';
@@ -61,6 +64,7 @@ import {
   RiskPill,
   SeverityPill,
   Textarea,
+  VerdictPill,
 } from '@/components/ui';
 
 const SCORE_LABELS: Array<{
@@ -115,11 +119,13 @@ export function IncidentDetailPage() {
 
   const detailQuery = useIncidentDetailQuery(id);
   const timelineQuery = useIncidentTimelineQuery(id);
+  const servicesQuery = useServicesQuery();
   const reinvestigate = useReinvestigateMutation(id);
   const resolveMutation = useResolveIncidentMutation(id);
   const approveAction = useApproveActionMutation();
   const rejectAction = useRejectActionMutation();
 
+  const [dryRunOpen, setDryRunOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
   const [resolutionText, setResolutionText] = useState('');
   const [approveTarget, setApproveTarget] = useState<Action | null>(null);
@@ -177,7 +183,12 @@ export function IncidentDetailPage() {
   const { incident, evidence, hypotheses, agentSteps, actions, postmortemId } = detail;
   const timeline = timelineQuery.data ?? [];
   const canOperate = hasRequiredRole(user?.role, 'responder');
-  const isInconclusive = incident.inconclusive || incident.status === 'inconclusive';
+  const isNoIncident = incident.verdict === 'no_incident';
+  const isInconclusive =
+    !isNoIncident &&
+    (incident.verdict === 'inconclusive' ||
+      incident.inconclusive ||
+      incident.status === 'inconclusive');
 
   const activeHypothesis =
     hypotheses.find((h) => h.id === selectedHypothesisId) ?? hypotheses[0] ?? null;
@@ -229,11 +240,15 @@ export function IncidentDetailPage() {
               <IncidentStatusPill status={incident.status} />
               <span className="font-mono text-xs text-fg-muted">{incident.id}</span>
               <MockBanner />
-              {isInconclusive && (
-                <Badge tone="warn">
-                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                  Inconclusive Verdict
-                </Badge>
+              {incident.verdict ? (
+                <VerdictPill verdict={incident.verdict} />
+              ) : (
+                isInconclusive && (
+                  <Badge tone="warn">
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    Inconclusive Verdict
+                  </Badge>
+                )
               )}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg">
@@ -305,6 +320,23 @@ export function IncidentDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Explicit No-Incident Verdict Banner (Step-0 verdict="no_incident") */}
+      {isNoIncident && (
+        <div
+          role="status"
+          className="rounded-xl border border-ok-border bg-ok-bg/70 px-4 py-3.5 text-sm text-ok flex items-start gap-3"
+        >
+          <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">No Incident Detected — Healthy Telemetry Confirmed</p>
+            <p className="text-xs leading-relaxed opacity-90">
+              Telemetry signals were present and within normal thresholds. No active fault or
+              remediation action is required.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Explicit Inconclusive Banner */}
       {isInconclusive && (
@@ -613,8 +645,27 @@ export function IncidentDetailPage() {
               hash, dry-run diff, rollback plan, and TOTP gating
             </CardDescription>
           </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!canOperate}
+            title={!canOperate ? 'Requires responder/operator role or higher' : undefined}
+            onClick={() => setDryRunOpen(true)}
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            Dry-Run Action
+          </Button>
         </CardHeader>
         <CardContent className="space-y-4">
+          {incident.proposedAction === 'none' && actions.length === 0 && (
+            <div
+              role="status"
+              className="rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2.5 text-xs text-fg-secondary"
+            >
+              AI investigation explicitly proposed <strong>no remediation action</strong> (
+              <code className="font-mono">none</code>).
+            </div>
+          )}
           {actions.length === 0 ? (
             <EmptyState
               title="No remediation actions proposed"
@@ -1041,6 +1092,13 @@ export function IncidentDetailPage() {
           />
         </label>
       </Modal>
+
+      <DryRunActionModal
+        open={dryRunOpen}
+        onClose={() => setDryRunOpen(false)}
+        defaultIncidentId={incident.id}
+        services={servicesQuery.data?.items ?? []}
+      />
     </div>
   );
 }
