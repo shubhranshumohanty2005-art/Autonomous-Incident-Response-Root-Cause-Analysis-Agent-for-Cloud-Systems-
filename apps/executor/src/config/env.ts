@@ -45,6 +45,21 @@ export function loadExecutorEnv(raw: NodeJS.ProcessEnv = process.env): ExecutorE
       .join('\n');
     throw new Error(`Invalid executor environment configuration:\n${details}`);
   }
+  if (parsed.data.NODE_ENV === 'production') {
+    const requiredProdUrls = [
+      'DEMO_CONTROL_GATEWAY_URL',
+      'DEMO_CONTROL_CATALOG_URL',
+      'DEMO_CONTROL_CHECKOUT_URL',
+      'DEMO_CONTROL_PAYMENT_URL',
+      'PROMETHEUS_URL',
+    ] as const;
+    const missing = requiredProdUrls.filter((key) => !raw[key]?.trim());
+    if (missing.length > 0) {
+      throw new Error(
+        `Invalid executor environment configuration:\n${missing.map((k) => `  - ${k}: must be explicitly configured in production (no default fallback).`).join('\n')}`,
+      );
+    }
+  }
   return parsed.data;
 }
 

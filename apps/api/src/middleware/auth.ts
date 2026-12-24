@@ -49,10 +49,10 @@ export async function loadSessionFromToken(
 
   try {
     const parsed = JSON.parse(raw) as StoredSession;
-    if (!parsed.userId || !parsed.role || !parsed.csrfToken) return null;
+    if (!parsed.userId || !parsed.orgId || !parsed.role || !parsed.csrfToken) return null;
     return {
       userId: parsed.userId,
-      orgId: parsed.orgId ?? 'org-default',
+      orgId: parsed.orgId,
       firebaseUid: parsed.firebaseUid,
       email: parsed.email,
       name: parsed.name,

@@ -246,4 +246,116 @@ describe('Isolated Executor Service (apps/executor)', () => {
     expect(res.body.status).toBe('unrecovered');
     expect(res.body.reasonCode).toBe('RECOVERY_NOT_CONFIRMED');
   });
+
+  it('requires explicit control and Prometheus URLs in production', () => {
+    expect(() =>
+      loadExecutorEnv({
+        NODE_ENV: 'production',
+        EXECUTOR_SERVICE_TOKEN: 'x'.repeat(40),
+        DEMO_CONTROL_TOKEN: 'y'.repeat(24),
+      }),
+    ).toThrow(/DEMO_CONTROL_GATEWAY_URL/i);
+
+    const validProd = loadExecutorEnv({
+      NODE_ENV: 'production',
+      EXECUTOR_SERVICE_TOKEN: 'x'.repeat(40),
+      DEMO_CONTROL_TOKEN: 'y'.repeat(24),
+      DEMO_CONTROL_GATEWAY_URL: 'http://gateway-ctrl:3001',
+      DEMO_CONTROL_CATALOG_URL: 'http://catalog-ctrl:3002',
+      DEMO_CONTROL_CHECKOUT_URL: 'http://checkout-ctrl:3003',
+      DEMO_CONTROL_PAYMENT_URL: 'http://payment-ctrl:3004',
+      PROMETHEUS_URL: 'http://prom:9090',
+    });
+    expect(validProd.PROMETHEUS_URL).toBe('http://prom:9090');
+  });
+
+  it('executes all 4 allow-listed actions (restart, rollback, scale, feature_flag)', async () => {
+    const executedTypes: string[] = [];
+    const controlClient: ControlClient = {
+      getCurrentVersion: async () => 'sha-v1-bad',
+      executeAllowListed: async (req) => {
+        executedTypes.push(req.actionType);
+        return { ok: true, summary: `Executed ${req.actionType}` };
+      },
+    };
+    const verifier: RecoveryVerifier = {
+      verifyRecovery: async () => ({ recovered: true, summary: 'up=1' }),
+    };
+    const app = createExecutorApp({ env: makeEnv(), controlClient, verifier });
+
+    const cases: Array<{
+      actionType: 'restart' | 'rollback' | 'scale' | 'feature_flag';
+      currentVersion: string;
+      targetVersion: string;
+      params: Record<string, unknown>;
+      canonical: string;
+    }> = [
+      {
+        actionType: 'restart',
+        currentVersion: 'running',
+        targetVersion: 'restarted',
+        params: { service: 'checkout', reason: 'Memory leak' },
+        canonical: JSON.stringify({ service: 'checkout', reason: 'Memory leak' }),
+      },
+      {
+        actionType: 'rollback',
+        currentVersion: 'sha-v1-bad',
+        targetVersion: 'sha-v0-good',
+        params: { service: 'checkout', currentSha: 'sha-v1-bad', targetSha: 'sha-v0-good' },
+        canonical: JSON.stringify({
+          service: 'checkout',
+          currentSha: 'sha-v1-bad',
+          targetSha: 'sha-v0-good',
+        }),
+      },
+      {
+        actionType: 'scale',
+        currentVersion: 'sha-v1-bad',
+        targetVersion: 'replicas:4',
+        params: { service: 'catalog', currentReplicas: 1, targetReplicas: 4 },
+        canonical: JSON.stringify({ service: 'catalog', currentReplicas: 1, targetReplicas: 4 }),
+      },
+      {
+        actionType: 'feature_flag',
+        currentVersion: 'heavy_query:true',
+        targetVersion: 'heavy_query:false',
+        params: { service: 'payment', flagKey: 'heavy_query', enabled: false },
+        canonical: JSON.stringify({ service: 'payment', flagKey: 'heavy_query', enabled: false }),
+      },
+    ];
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const c = cases[i]!;
+      const targetService = String(c.params['service']);
+      const actionHash = computeActionBindingHash({
+        orgId: 'org-alpha',
+        actionType: c.actionType,
+        targetService,
+        currentVersion: c.currentVersion,
+        targetVersion: c.targetVersion,
+        paramsCanonical: c.canonical,
+      });
+      const res = await request(app)
+        .post('/execute')
+        .set('Authorization', `Bearer ${TOKEN}`)
+        .send({
+          orgId: 'org-alpha',
+          actionId: `act-${i}`,
+          incidentId: 'inc-all-4',
+          actionType: c.actionType,
+          targetService,
+          params: c.params,
+          currentVersion: c.currentVersion,
+          targetVersion: c.targetVersion,
+          actionHash,
+          idempotencyKey: `idem-all4-${c.actionType}`,
+          approvalStatus: 'approved',
+          approvedBy: 'admin@alpha.test',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        })
+        .expect(200);
+      expect(res.body.status).toBe('verified');
+    }
+    expect(executedTypes).toEqual(['restart', 'rollback', 'scale', 'feature_flag']);
+  });
 });

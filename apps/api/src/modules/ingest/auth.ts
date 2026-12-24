@@ -95,7 +95,7 @@ async function authenticateApiKey(
     throw Errors.unauthorized('Invalid API key', 'INVALID_API_KEY');
   }
   const keyHash = hashWithPepper(env.SESSION_HMAC_SECRET, rawKey);
-  const record = await ApiKeyModel.findOne({ keyHash });
+  const record = await ApiKeyModel.findOne({ keyHash }).lean();
   if (!record) {
     throw Errors.unauthorized('Invalid API key', 'INVALID_API_KEY');
   }
@@ -109,6 +109,10 @@ async function authenticateApiKey(
     throw Errors.forbidden(`API key missing required scope "${requiredScope}"`, 'INSUFFICIENT_SCOPE');
   }
 
+  if (!record.orgId || !record.orgId.trim()) {
+    throw Errors.unauthorized('API key is missing tenant scope', 'INVALID_API_KEY');
+  }
+
   // Update lastUsedAt asynchronously without delaying request failure paths
   void ApiKeyModel.updateOne({ _id: record._id }, { $set: { lastUsedAt: new Date() } }).catch(
     () => {},
@@ -116,7 +120,7 @@ async function authenticateApiKey(
 
   return {
     id: record._id.toString(),
-    orgId: record.orgId ?? 'org-default',
+    orgId: record.orgId,
     name: record.name,
     prefix: record.prefix,
     scopes: [...record.scopes] as ApiKeyScope[],

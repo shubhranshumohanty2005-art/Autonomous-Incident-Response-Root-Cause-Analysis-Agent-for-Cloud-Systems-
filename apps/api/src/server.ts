@@ -5,10 +5,14 @@ import { loadEnv } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { connectMongo, disconnectMongo } from './lib/mongo.js';
 import { IoRedisAdapter } from './lib/redis.js';
+import { HttpExecutorClient } from './modules/actions/executorClient.js';
+import { ActionModel } from './modules/actions/model.js';
+import { deriveActionBindingVersions } from './modules/actions/service.js';
 import { AiServiceBridge } from './modules/ai/bridge.js';
 import { AlertModel } from './modules/alerts/model.js';
 import { FirebaseAdminVerifier } from './modules/auth/firebase.js';
 import { createOtpMailer } from './modules/auth/mailer.js';
+import type { TypedActionParams } from '@opspilot/shared';
 import { BullMqQueueManager, executeWithDlqFallback } from './queues/index.js';
 import {
   QUEUE_NAMES,
@@ -34,6 +38,9 @@ async function main(): Promise<void> {
   const httpServer = createServer();
   const { io, emitter } = attachSocketServer(httpServer, env, redis, logger);
   const aiBridge = new AiServiceBridge(env, emitter, logger);
+  const executorClient = env.EXECUTOR_SERVICE_TOKEN
+    ? new HttpExecutorClient(env, logger)
+    : undefined;
 
   // Start real BullMQ background workers with bounded retries & DLQ routing
   const connection = { url: env.REDIS_URL, maxRetriesPerRequest: null as null };
@@ -92,10 +99,62 @@ async function main(): Promise<void> {
         dlq: queues,
         logger,
         processor: async (payload) => {
-          logger.info(
-            { orgId: payload.orgId, actionId: payload.actionId, type: payload.type },
-            'Remediation job acknowledged by background worker (execution guarded by executor)',
-          );
+          if (!payload.orgId || !payload.actionHash || !payload.idempotencyKey) {
+            logger.warn(
+              { actionId: payload.actionId, orgId: payload.orgId },
+              'Remediation job missing required orgId/actionHash/idempotencyKey; refusing dispatch',
+            );
+            return;
+          }
+          const actionDoc = await ActionModel.findOne({
+            _id: payload.actionId,
+            orgId: payload.orgId,
+          });
+          if (!actionDoc) {
+            logger.warn({ actionId: payload.actionId, orgId: payload.orgId }, 'Remediation job target action not found');
+            return;
+          }
+          // Skip if already reconciled synchronously by approveAction
+          if (actionDoc.status !== 'approved') {
+            return;
+          }
+          if (!executorClient) {
+            logger.warn(
+              { orgId: payload.orgId, actionId: payload.actionId },
+              'Executor client not configured; remediation worker cannot dispatch',
+            );
+            return;
+          }
+          const binding = deriveActionBindingVersions({
+            type: actionDoc.type,
+            params: actionDoc.params,
+          } as TypedActionParams);
+          const execResult = await executorClient.execute({
+            orgId: payload.orgId,
+            actionId: actionDoc._id.toString(),
+            incidentId: actionDoc.incidentId,
+            actionType: actionDoc.type,
+            targetService: binding.targetService,
+            params: actionDoc.params as Record<string, unknown>,
+            currentVersion: actionDoc.currentVersion ?? binding.currentVersion,
+            targetVersion: actionDoc.targetVersion ?? binding.targetVersion,
+            actionHash: payload.actionHash,
+            idempotencyKey: payload.idempotencyKey,
+            approvalStatus: 'approved',
+            approvedBy: payload.approvedBy,
+            expiresAt: actionDoc.expiresAt.toISOString(),
+          });
+          if (execResult.executedAt) actionDoc.executedAt = new Date(execResult.executedAt);
+          if (execResult.verifiedAt) actionDoc.verifiedAt = new Date(execResult.verifiedAt);
+          actionDoc.verificationSummary = execResult.summary;
+          if (execResult.status === 'verified') {
+            actionDoc.status = 'verified';
+          } else if (execResult.status === 'unrecovered') {
+            actionDoc.status = 'unrecovered';
+          } else if (execResult.status === 'failed' || execResult.status === 'cancelled') {
+            actionDoc.status = 'failed';
+          }
+          await actionDoc.save();
         },
       });
     },
@@ -110,6 +169,7 @@ async function main(): Promise<void> {
     firebaseVerifier,
     otpMailer,
     socketEmitter: emitter,
+    executorClient,
     aiBridge,
   });
 

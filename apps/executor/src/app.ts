@@ -148,14 +148,15 @@ export function createExecutorApp(deps: ExecutorAppDependencies): Express {
   });
 
   app.get('/health/ready', (_req: Request, res: Response) => {
-    res.status(200).json(
+    const tokenReady = Boolean(env.EXECUTOR_SERVICE_TOKEN);
+    res.status(tokenReady ? 200 : 503).json(
       HealthProbeSchema.parse({
-        status: 'ok',
+        status: tokenReady ? 'ok' : 'degraded',
         service: 'opspilot-executor',
         version: '0.1.0',
         timestamp: new Date(nowMs()).toISOString(),
         checks: {
-          executorToken: env.EXECUTOR_SERVICE_TOKEN ? 'up' : 'down',
+          executorToken: tokenReady ? 'up' : 'down',
         },
       }),
     );

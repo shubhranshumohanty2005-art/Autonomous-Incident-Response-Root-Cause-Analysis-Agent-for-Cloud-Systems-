@@ -161,7 +161,7 @@ export function createApp(deps: AppDependencies): Express {
   authed.use('/chat', createChatRouter(socketEmitter, resolvedAiBridge));
   authed.use('/postmortems', createPostmortemsRouter(logger));
   authed.use('/knowledge', createKnowledgeRouter(env, logger, resolvedAiBridge));
-  authed.use('/eval', createEvalRouter(logger));
+  authed.use('/eval', createEvalRouter(env, logger));
   authed.use('/users', createUsersRouter(logger));
   authed.use('/api-keys', createApiKeysRouter(env, logger));
   authed.use('/audit', createAuditRouter());
