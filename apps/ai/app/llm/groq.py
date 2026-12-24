@@ -19,7 +19,6 @@ from .base import (
 )
 
 DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
 
 
 class GroqAdapter(LlmProviderAdapter):
@@ -37,12 +36,7 @@ class GroqAdapter(LlmProviderAdapter):
         self._base_url = (base_url or os.getenv("GROQ_BASE_URL") or DEFAULT_GROQ_BASE_URL).rstrip(
             "/"
         )
-        self._model = (
-            model
-            or os.getenv("GROQ_MODEL")
-            or os.getenv("LLM_MODEL_PLANNER")
-            or DEFAULT_GROQ_MODEL
-        )
+        self._model = (model if model is not None else os.getenv("GROQ_MODEL", "")).strip()
         self._client = client
 
     @property
@@ -52,6 +46,22 @@ class GroqAdapter(LlmProviderAdapter):
     @property
     def default_model(self) -> str:
         return self._model
+
+    def _resolve_model(self, request: LlmRequest) -> str:
+        role_env = f"LLM_MODEL_{request.role_name.upper()}"
+        resolved = (
+            (request.model or "").strip()
+            or os.getenv(role_env, "").strip()
+            or self._model
+        )
+        if not resolved:
+            raise LlmProviderError(
+                f"Groq model not configured for role '{request.role_name}'; "
+                f"set {role_env} or GROQ_MODEL",
+                provider=self.name,
+                retryable=False,
+            )
+        return resolved
 
     def is_configured(self) -> bool:
         return bool(self._api_key and self._api_key.strip())
@@ -64,8 +74,7 @@ class GroqAdapter(LlmProviderAdapter):
                 retryable=False,
             )
 
-        role_model = os.getenv(f"LLM_MODEL_{request.role_name.upper()}")
-        model = request.model or role_model or self._model
+        model = self._resolve_model(request)
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],
