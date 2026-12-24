@@ -4,18 +4,62 @@ import type {
   LlmProvider,
   RiskLevel,
 } from '@opspilot/shared';
+import { trusted } from 'mongoose';
 import type { Logger } from 'pino';
 import type { AppEnv } from '../../config/env.js';
 import { redactDataForOrg, redactTextForOrg } from '../../lib/redaction.js';
 import type { SocketEmitter } from '../../sockets/emitter.js';
+import { ActionModel } from '../actions/model.js';
 import { AgentStepModel, toAgentStepDto } from '../agentsteps/model.js';
+import { AlertModel } from '../alerts/model.js';
+import { DeploymentModel } from '../deployments/model.js';
 import { EvidenceModel } from '../evidence/model.js';
 import { HypothesisModel } from '../hypotheses/model.js';
 import { IncidentModel, toIncidentDto } from '../incidents/model.js';
 import { OrganizationModel } from '../organizations/model.js';
 import { PostmortemModel } from '../postmortems/model.js';
+import { ServiceModel } from '../services/model.js';
+
+export type InvestigationVerdict = 'fault' | 'no_incident' | 'inconclusive';
+export type ProposedActionType = 'restart' | 'rollback' | 'scale' | 'feature_flag' | 'none';
+
+/**
+ * Exact allow-listed Prometheus snake_case template keys matching `apps/ai/app/tools/prometheus.py`.
+ */
+const PROMETHEUS_TEMPLATES: Record<string, (svc: string) => string> = {
+  error_rate: (s) =>
+    `sum(rate(http_server_requests_total{service="${s}",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_total{service="${s}"}[5m])), 0.001)`,
+  latency_p95: (s) =>
+    `histogram_quantile(0.95, sum(rate(http_server_request_duration_seconds_bucket{service="${s}"}[5m])) by (le))`,
+  request_rate: (s) => `sum(rate(http_server_requests_total{service="${s}"}[5m]))`,
+  cpu_usage: (s) => `avg(rate(process_cpu_seconds_total{service="${s}"}[5m]))`,
+  memory_rss: (s) => `avg(process_resident_memory_bytes{service="${s}"})`,
+  db_query_p95: (s) =>
+    `histogram_quantile(0.95, sum(rate(db_client_operation_duration_seconds_bucket{service="${s}"}[5m])) by (le))`,
+  pod_restarts: (s) => `sum(increase(kube_pod_container_status_restarts_total{service="${s}"}[15m]))`,
+};
+
+const SAFE_SERVICE_RE = /^[a-z0-9-]+$/;
+
+export interface InvestigationInputPayload {
+  orgId: string;
+  incidentId: string;
+  title: string;
+  services: string[];
+  timeRange: { start: string; end: string };
+  allowCloudLlm: boolean;
+  customRedactionPatterns: string[];
+  serviceDependencies: Record<string, string[]>;
+  alerts: Array<Record<string, unknown>>;
+  deployments: Array<Record<string, unknown>>;
+  logs: Record<string, string[]>;
+  metrics: Record<string, Record<string, number>>;
+  traces: Record<string, Array<Record<string, unknown>>>;
+  missingSignals: string[];
+}
 
 export interface AiInvestigateResponse {
+  verdict?: InvestigationVerdict;
   inconclusive: boolean;
   rootCause?: string | null;
   confidence?: number | null;
@@ -64,9 +108,13 @@ export interface AiInvestigateResponse {
     finishedAt?: string | null;
   }>;
   proposedAction?: {
-    type: 'restart' | 'rollback' | 'scale' | 'feature_flag';
+    type: ProposedActionType;
     risk: RiskLevel;
     params: Record<string, unknown>;
+    service?: string;
+    rationale?: string;
+    rollbackPlan?: string;
+    evidenceIds?: string[];
   } | null;
 }
 
@@ -89,9 +137,12 @@ export interface AiPostmortemResponse {
   lessonsLearned?: string[];
 }
 
+export type AiBridgeEnv = Pick<AppEnv, 'AI_SERVICE_URL' | 'INTERNAL_SERVICE_TOKEN'> &
+  Partial<Pick<AppEnv, 'PROMETHEUS_URL' | 'LOKI_URL' | 'TEMPO_URL'>>;
+
 export class AiServiceBridge {
   constructor(
-    private readonly env: Pick<AppEnv, 'AI_SERVICE_URL' | 'INTERNAL_SERVICE_TOKEN'>,
+    private readonly env: AiBridgeEnv,
     private readonly socketEmitter?: SocketEmitter,
     private readonly logger?: Logger,
   ) {}
@@ -130,20 +181,279 @@ export class AiServiceBridge {
     }
   }
 
-  private async getAllowCloudLlm(orgId: string): Promise<boolean> {
+  private async getOrgAiSettings(
+    orgId: string,
+  ): Promise<{ allowCloudLlm: boolean; customRedactionPatterns: string[] }> {
     try {
       const org = await OrganizationModel.findOne({ slug: orgId })
-        .select({ allowCloudLlm: 1 })
+        .select({ allowCloudLlm: 1, customRedactionPatterns: 1 })
         .lean();
-      return Boolean(org?.allowCloudLlm);
+      return {
+        allowCloudLlm: Boolean(org?.allowCloudLlm),
+        customRedactionPatterns: Array.isArray(org?.customRedactionPatterns)
+          ? org.customRedactionPatterns
+          : [],
+      };
     } catch {
-      return false;
+      return { allowCloudLlm: false, customRedactionPatterns: [] };
     }
+  }
+
+  private async fetchPrometheusMetrics(
+    services: string[],
+    endTime: Date,
+  ): Promise<{ metrics: Record<string, Record<string, number>>; ok: boolean }> {
+    const baseUrl = this.env.PROMETHEUS_URL?.replace(/\/$/, '');
+    if (!baseUrl) return { metrics: {}, ok: false };
+
+    const metrics: Record<string, Record<string, number>> = {};
+    let anySample = false;
+    const evalTimeSec = Math.floor(endTime.getTime() / 1000);
+
+    for (const svc of services) {
+      if (!SAFE_SERVICE_RE.test(svc)) continue;
+      const svcMetrics: Record<string, number> = {};
+      for (const [key, buildQuery] of Object.entries(PROMETHEUS_TEMPLATES)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3_000);
+        try {
+          const query = encodeURIComponent(buildQuery(svc));
+          const res = await fetch(
+            `${baseUrl}/api/v1/query?query=${query}&time=${evalTimeSec}`,
+            { signal: controller.signal },
+          );
+          if (!res.ok) continue;
+          const body = (await res.json()) as {
+            data?: { result?: Array<{ value?: [number, string] }> };
+          };
+          const rawVal = body.data?.result?.[0]?.value?.[1];
+          const num = rawVal !== undefined ? Number(rawVal) : Number.NaN;
+          if (Number.isFinite(num)) {
+            svcMetrics[key] = num;
+            anySample = true;
+          }
+        } catch {
+          // Ignore individual metric query error; tracked via ok flag below
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      if (Object.keys(svcMetrics).length > 0) {
+        metrics[svc] = svcMetrics;
+      }
+    }
+
+    return { metrics, ok: anySample };
+  }
+
+  private async fetchLokiLogs(
+    orgId: string,
+    services: string[],
+    startTime: Date,
+    endTime: Date,
+  ): Promise<{ logs: Record<string, string[]>; ok: boolean }> {
+    const baseUrl = this.env.LOKI_URL?.replace(/\/$/, '');
+    if (!baseUrl) return { logs: {}, ok: false };
+
+    const logs: Record<string, string[]> = {};
+    let anyReachable = false;
+    const startNs = `${startTime.getTime()}000000`;
+    const endNs = `${endTime.getTime()}000000`;
+
+    for (const svc of services) {
+      if (!SAFE_SERVICE_RE.test(svc)) continue;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3_000);
+      try {
+        const query = encodeURIComponent(`{service="${svc}"}`);
+        const res = await fetch(
+          `${baseUrl}/loki/api/v1/query_range?query=${query}&start=${startNs}&end=${endNs}&limit=50`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) continue;
+        anyReachable = true;
+        const body = (await res.json()) as {
+          data?: { result?: Array<{ values?: Array<[string, string]> }> };
+        };
+        const lines: string[] = [];
+        for (const stream of body.data?.result ?? []) {
+          for (const [, line] of stream.values ?? []) {
+            lines.push(await redactTextForOrg(orgId, line));
+            if (lines.length >= 50) break;
+          }
+          if (lines.length >= 50) break;
+        }
+        if (lines.length > 0) {
+          logs[svc] = lines;
+        }
+      } catch {
+        // Tracked via ok flag
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return { logs, ok: anyReachable };
+  }
+
+  private async fetchTempoTraces(
+    services: string[],
+    startTime: Date,
+    endTime: Date,
+  ): Promise<{ traces: Record<string, Array<Record<string, unknown>>>; ok: boolean }> {
+    const baseUrl = this.env.TEMPO_URL?.replace(/\/$/, '');
+    if (!baseUrl) return { traces: {}, ok: false };
+
+    const traces: Record<string, Array<Record<string, unknown>>> = {};
+    let anyReachable = false;
+    const startSec = Math.floor(startTime.getTime() / 1000);
+    const endSec = Math.floor(endTime.getTime() / 1000);
+
+    for (const svc of services) {
+      if (!SAFE_SERVICE_RE.test(svc)) continue;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3_000);
+      try {
+        const query = encodeURIComponent(`{resource.service.name="${svc}"}`);
+        const res = await fetch(
+          `${baseUrl}/api/search?q=${query}&start=${startSec}&end=${endSec}&limit=20`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) continue;
+        anyReachable = true;
+        const body = (await res.json()) as {
+          traces?: Array<{
+            traceID?: string;
+            rootServiceName?: string;
+            durationMs?: number;
+            error?: boolean;
+            edges?: Array<[string, string]>;
+          }>;
+        };
+        const items = (body.traces ?? []).slice(0, 20).map((t) => ({
+          traceId: String(t.traceID ?? ''),
+          rootService: String(t.rootServiceName ?? svc),
+          durationMs: Number(t.durationMs ?? 0),
+          error: Boolean(t.error),
+          edges: Array.isArray(t.edges) ? t.edges : [],
+        }));
+        if (items.length > 0) {
+          traces[svc] = items;
+        }
+      } catch {
+        // Tracked via ok flag
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return { traces, ok: anyReachable };
+  }
+
+  /**
+   * Builds a strict `InvestigationInput` payload (`extra='forbid'`) matching `apps/ai`.
+   * NEVER sends forbidden camelCase fields (`severity`, `startedAt`, etc.) and honestly
+   * records any unavailable telemetry backends in `missingSignals`.
+   */
+  public async buildInvestigationInput(params: {
+    orgId: string;
+    incidentId: string;
+    title: string;
+    services: string[];
+    startedAt: Date;
+    resolvedAt?: Date | null;
+  }): Promise<InvestigationInputPayload> {
+    const windowEnd = params.resolvedAt ?? new Date();
+    const windowStart = new Date(
+      Math.min(params.startedAt.getTime(), windowEnd.getTime() - 60_000) - 30 * 60 * 1000,
+    );
+
+    const [orgSettings, serviceDocs, alertDocs, deployDocs, promRes, lokiRes, tempoRes] =
+      await Promise.all([
+        this.getOrgAiSettings(params.orgId),
+        ServiceModel.find({ orgId: params.orgId }).select({ name: 1, dependencies: 1 }).lean(),
+        AlertModel.find({ orgId: params.orgId, incidentId: params.incidentId })
+          .sort({ startsAt: 1 })
+          .lean(),
+        DeploymentModel.find({
+          orgId: params.orgId,
+          service: trusted({ $in: params.services }),
+          deployedAt: trusted({ $gte: windowStart, $lte: windowEnd }),
+        })
+          .sort({ deployedAt: -1 })
+          .lean(),
+        this.fetchPrometheusMetrics(params.services, windowEnd),
+        this.fetchLokiLogs(params.orgId, params.services, windowStart, windowEnd),
+        this.fetchTempoTraces(params.services, windowStart, windowEnd),
+      ]);
+
+    const serviceDependencies: Record<string, string[]> = {};
+    for (const svc of serviceDocs) {
+      serviceDependencies[svc.name] = [...(svc.dependencies ?? [])];
+    }
+
+    const alerts: Array<Record<string, unknown>> = [];
+    for (const a of alertDocs) {
+      const safe = await redactDataForOrg(params.orgId, {
+        id: a._id.toString(),
+        fingerprint: a.fingerprint,
+        service: a.service,
+        signal: a.signal,
+        severity: a.severity,
+        category: a.category,
+        value: a.value,
+        ...(a.threshold != null ? { threshold: a.threshold } : {}),
+        ...(a.summary != null ? { summary: a.summary } : {}),
+        startsAt: new Date(a.startsAt).toISOString(),
+      });
+      alerts.push(safe);
+    }
+
+    const deployments: Array<Record<string, unknown>> = [];
+    for (const d of deployDocs) {
+      const safe = await redactDataForOrg(params.orgId, {
+        service: d.service,
+        commitSha: d.commitSha,
+        previousSha: d.previousSha ?? null,
+        author: d.author,
+        diffSummary: d.diffSummary,
+        status: d.status,
+        deployedAt: new Date(d.deployedAt).toISOString(),
+        ...(d.version != null ? { version: d.version } : {}),
+      });
+      deployments.push(safe);
+    }
+
+    const missingSignals: string[] = [];
+    if (!promRes.ok) missingSignals.push('metrics');
+    if (!lokiRes.ok) missingSignals.push('logs');
+    if (!tempoRes.ok) missingSignals.push('traces');
+
+    return {
+      orgId: params.orgId,
+      incidentId: params.incidentId,
+      title: await redactTextForOrg(params.orgId, params.title),
+      services: [...params.services],
+      timeRange: {
+        start: windowStart.toISOString(),
+        end: windowEnd.toISOString(),
+      },
+      allowCloudLlm: orgSettings.allowCloudLlm,
+      customRedactionPatterns: orgSettings.customRedactionPatterns,
+      serviceDependencies,
+      alerts,
+      deployments,
+      logs: lokiRes.logs,
+      metrics: promRes.metrics,
+      traces: tempoRes.traces,
+      missingSignals,
+    };
   }
 
   /**
    * Calls `/internal/investigate`, persists redacted evidence/hypotheses/steps scoped by `orgId`,
-   * updates the incident, and broadcasts typed Socket.IO events to `org:${orgId}` rooms.
+   * updates the incident respecting Step-0 `verdict` (`fault` | `no_incident` | `inconclusive`),
+   * and broadcasts typed Socket.IO events to `org:${orgId}` rooms.
    */
   public async runInvestigation(params: {
     orgId: string;
@@ -153,18 +463,18 @@ export class AiServiceBridge {
     const incident = await IncidentModel.findOne({ _id: params.incidentId, orgId: params.orgId });
     if (!incident) return null;
 
-    const allowCloudLlm = await this.getAllowCloudLlm(params.orgId);
+    const inputPayload = await this.buildInvestigationInput({
+      orgId: params.orgId,
+      incidentId: params.incidentId,
+      title: incident.title,
+      services: incident.services,
+      startedAt: incident.startedAt,
+      resolvedAt: incident.resolvedAt,
+    });
+
     const result = await this.postJson<AiInvestigateResponse>(
       '/internal/investigate',
-      {
-        orgId: params.orgId,
-        incidentId: params.incidentId,
-        services: incident.services,
-        severity: incident.severity,
-        title: await redactTextForOrg(params.orgId, incident.title),
-        startedAt: incident.startedAt.toISOString(),
-        allowCloudLlm,
-      },
+      inputPayload as unknown as Record<string, unknown>,
       { timeoutMs: 30_000, requestId: params.requestId },
     );
 
@@ -234,19 +544,34 @@ export class AiServiceBridge {
     }
 
     const previousStatus = incident.status;
-    incident.inconclusive = Boolean(result.inconclusive);
-    incident.rootCause = result.rootCause
-      ? await redactTextForOrg(params.orgId, result.rootCause)
-      : incident.rootCause;
+    const verdict: InvestigationVerdict =
+      result.verdict ?? (result.inconclusive ? 'inconclusive' : 'fault');
+    const hasExecutableAction = Boolean(
+      result.proposedAction && result.proposedAction.type !== 'none',
+    );
+
+    if (verdict === 'inconclusive') {
+      incident.inconclusive = true;
+      incident.status = 'inconclusive';
+    } else if (verdict === 'no_incident') {
+      incident.inconclusive = false;
+      incident.rootCause = null;
+      incident.status = 'resolved';
+      incident.resolvedAt = incident.resolvedAt ?? now;
+    } else {
+      incident.inconclusive = false;
+      incident.status = hasExecutableAction ? 'awaiting_approval' : 'investigating';
+    }
+
+    if (verdict !== 'no_incident') {
+      incident.rootCause = result.rootCause
+        ? await redactTextForOrg(params.orgId, result.rootCause)
+        : incident.rootCause;
+    }
     incident.confidence = result.confidence ?? incident.confidence;
     if (result.summary) {
       incident.summary = await redactTextForOrg(params.orgId, result.summary);
     }
-    incident.status = result.inconclusive
-      ? 'inconclusive'
-      : result.proposedAction
-        ? 'awaiting_approval'
-        : 'investigating';
     await incident.save();
 
     this.socketEmitter?.emitIncidentUpdated(toIncidentDto(incident), previousStatus, params.orgId);
@@ -291,7 +616,7 @@ export class AiServiceBridge {
     timezone: string;
     requestId?: string;
   }): Promise<AiChatResponse | null> {
-    const allowCloudLlm = await this.getAllowCloudLlm(params.orgId);
+    const orgSettings = await this.getOrgAiSettings(params.orgId);
     const safeMessage = await redactTextForOrg(params.orgId, params.message);
     return this.postJson<AiChatResponse>(
       '/internal/chat',
@@ -301,7 +626,8 @@ export class AiServiceBridge {
         incidentId: params.incidentId ?? null,
         message: safeMessage,
         timezone: params.timezone,
-        allowCloudLlm,
+        allowCloudLlm: orgSettings.allowCloudLlm,
+        customRedactionPatterns: orgSettings.customRedactionPatterns,
       },
       { timeoutMs: 15_000, requestId: params.requestId },
     );
@@ -311,18 +637,58 @@ export class AiServiceBridge {
   public async generatePostmortemDraft(params: {
     orgId: string;
     incidentId: string;
+    timezone?: string;
     requestId?: string;
   }): Promise<string | null> {
     const incident = await IncidentModel.findOne({ _id: params.incidentId, orgId: params.orgId });
     if (!incident) return null;
 
-    const allowCloudLlm = await this.getAllowCloudLlm(params.orgId);
+    const [orgSettings, evidenceDocs, alertDocs, actionDocs] = await Promise.all([
+      this.getOrgAiSettings(params.orgId),
+      EvidenceModel.find({ orgId: params.orgId, incidentId: params.incidentId })
+        .select({ _id: 1 })
+        .lean(),
+      AlertModel.find({ orgId: params.orgId, incidentId: params.incidentId })
+        .sort({ startsAt: 1 })
+        .lean(),
+      ActionModel.find({ orgId: params.orgId, incidentId: params.incidentId })
+        .sort({ createdAt: 1 })
+        .lean(),
+    ]);
+
+    const timeline = await Promise.all(
+      alertDocs.map(async (a) => ({
+        timestamp: new Date(a.startsAt).toISOString(),
+        event: await redactTextForOrg(
+          params.orgId,
+          `${a.service}: ${a.category} (${a.signal}) value=${a.value}`,
+        ),
+        source: a.fingerprint,
+      })),
+    );
+    const actionsTaken = actionDocs.map(
+      (a) => `${a.type} (${a.status})${a.verificationSummary ? `: ${a.verificationSummary}` : ''}`,
+    );
+
     const data = await this.postJson<AiPostmortemResponse>(
       '/internal/postmortem/generate',
       {
         orgId: params.orgId,
         incidentId: params.incidentId,
-        allowCloudLlm,
+        title: await redactTextForOrg(params.orgId, incident.title),
+        impact: `${incident.severity} severity incident affecting ${incident.services.join(', ')}`,
+        rootCause: incident.rootCause
+          ? await redactTextForOrg(params.orgId, incident.rootCause)
+          : null,
+        summaryFacts: incident.summary
+          ? await redactTextForOrg(params.orgId, incident.summary)
+          : null,
+        timeline,
+        evidenceIds: evidenceDocs.map((e) => e._id.toString()),
+        actionsTaken,
+        timezone: params.timezone ?? 'UTC',
+        allowCloudLlm: orgSettings.allowCloudLlm,
+        customRedactionPatterns: orgSettings.customRedactionPatterns,
       },
       { timeoutMs: 20_000, requestId: params.requestId },
     );
