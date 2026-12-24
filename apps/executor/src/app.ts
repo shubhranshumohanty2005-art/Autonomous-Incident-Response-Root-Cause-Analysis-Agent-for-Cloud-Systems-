@@ -250,9 +250,12 @@ export function createExecutorApp(deps: ExecutorAppDependencies): Express {
     }
 
     try {
-      // 6. Re-check live version drift — cancel immediately if drifted!
+      // 6. Re-check live version/replica drift — cancel immediately if drifted!
       if (payload.actionType === 'rollback' || payload.actionType === 'scale') {
-        const liveVersion = await controlClient.getCurrentVersion(payload.targetService);
+        const liveVersion = await controlClient.getCurrentVersion(
+          payload.targetService,
+          payload.actionType,
+        );
         if (liveVersion !== null && liveVersion !== payload.currentVersion) {
           const driftRecord = {
             status: 'cancelled' as const,

@@ -19,7 +19,7 @@ export interface ControlActionResult {
  * Strictly allow-listed (`restart`, `rollback`, `scale`, `feature_flag`) — NO shell/exec!
  */
 export interface ControlClient {
-  getCurrentVersion(service: string): Promise<string | null>;
+  getCurrentVersion(service: string, actionType?: ActionType): Promise<string | null>;
   executeAllowListed(req: ControlActionRequest): Promise<ControlActionResult>;
 }
 
@@ -44,7 +44,7 @@ export class HttpDemoControlClient implements ControlClient {
     };
   }
 
-  public async getCurrentVersion(service: string): Promise<string | null> {
+  public async getCurrentVersion(service: string, actionType?: ActionType): Promise<string | null> {
     const baseUrl = resolveControlBaseUrl(this.env, service);
     if (!baseUrl) return null;
 
@@ -61,8 +61,14 @@ export class HttpDemoControlClient implements ControlClient {
         commitSha?: string;
         version?: string;
         currentSha?: string;
+        replicas?: number;
         state?: string;
       };
+      if (actionType === 'scale') {
+        return typeof body.replicas === 'number' && Number.isFinite(body.replicas)
+          ? `replicas:${body.replicas}`
+          : null;
+      }
       return body.commitSha ?? body.version ?? body.currentSha ?? body.state ?? null;
     } catch {
       return null;

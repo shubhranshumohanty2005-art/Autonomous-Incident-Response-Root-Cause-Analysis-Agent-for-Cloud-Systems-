@@ -272,7 +272,8 @@ describe('Isolated Executor Service (apps/executor)', () => {
   it('executes all 4 allow-listed actions (restart, rollback, scale, feature_flag)', async () => {
     const executedTypes: string[] = [];
     const controlClient: ControlClient = {
-      getCurrentVersion: async () => 'sha-v1-bad',
+      getCurrentVersion: async (_service, actionType) =>
+        actionType === 'scale' ? 'replicas:1' : 'sha-v1-bad',
       executeAllowListed: async (req) => {
         executedTypes.push(req.actionType);
         return { ok: true, summary: `Executed ${req.actionType}` };
@@ -310,7 +311,7 @@ describe('Isolated Executor Service (apps/executor)', () => {
       },
       {
         actionType: 'scale',
-        currentVersion: 'sha-v1-bad',
+        currentVersion: 'replicas:1',
         targetVersion: 'replicas:4',
         params: { service: 'catalog', currentReplicas: 1, targetReplicas: 4 },
         canonical: JSON.stringify({ service: 'catalog', currentReplicas: 1, targetReplicas: 4 }),
@@ -357,5 +358,90 @@ describe('Isolated Executor Service (apps/executor)', () => {
       expect(res.body.status).toBe('verified');
     }
     expect(executedTypes).toEqual(['restart', 'rollback', 'scale', 'feature_flag']);
+  });
+
+  it('checks replicas (not commitSha) for scale drift via HttpDemoControlClient', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+    let observedReplicas = 1;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.endsWith('/_control/status')) {
+        return new Response(
+          JSON.stringify({ commitSha: '1a2b3c4d5e6f', replicas: observedReplicas }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ summary: 'Scaled checkout to 3 replicas' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const env = makeEnv({ DEMO_CONTROL_CHECKOUT_URL: 'http://checkout-ctrl.local:8102' });
+      const verifier: RecoveryVerifier = {
+        verifyRecovery: async () => ({ recovered: true, summary: 'up=1' }),
+      };
+      const app = createExecutorApp({ env, verifier });
+
+      const params = { service: 'checkout', currentReplicas: 1, targetReplicas: 3 };
+      const actionHash = computeActionBindingHash({
+        orgId: 'org-alpha',
+        actionType: 'scale',
+        targetService: 'checkout',
+        currentVersion: 'replicas:1',
+        targetVersion: 'replicas:3',
+        paramsCanonical: JSON.stringify(params),
+      });
+
+      const okRes = await request(app)
+        .post('/execute')
+        .set('Authorization', `Bearer ${TOKEN}`)
+        .send({
+          orgId: 'org-alpha',
+          actionId: 'act-scale-ok',
+          incidentId: 'inc-scale',
+          actionType: 'scale',
+          targetService: 'checkout',
+          params,
+          currentVersion: 'replicas:1',
+          targetVersion: 'replicas:3',
+          actionHash,
+          idempotencyKey: 'idem-scale-ok',
+          approvalStatus: 'approved',
+          approvedBy: 'admin@alpha.test',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        })
+        .expect(200);
+      expect(okRes.body.status).toBe('verified');
+
+      observedReplicas = 2;
+      const driftRes = await request(app)
+        .post('/execute')
+        .set('Authorization', `Bearer ${TOKEN}`)
+        .send({
+          orgId: 'org-alpha',
+          actionId: 'act-scale-drift',
+          incidentId: 'inc-scale',
+          actionType: 'scale',
+          targetService: 'checkout',
+          params,
+          currentVersion: 'replicas:1',
+          targetVersion: 'replicas:3',
+          actionHash,
+          idempotencyKey: 'idem-scale-drift',
+          approvalStatus: 'approved',
+          approvedBy: 'admin@alpha.test',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        })
+        .expect(409);
+      expect(driftRes.body.reasonCode).toBe('VERSION_DRIFT');
+      expect(driftRes.body.summary).toContain('expected "replicas:1", observed "replicas:2"');
+      expect(requestedUrls.some((u) => u.endsWith('/_control/scale'))).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
