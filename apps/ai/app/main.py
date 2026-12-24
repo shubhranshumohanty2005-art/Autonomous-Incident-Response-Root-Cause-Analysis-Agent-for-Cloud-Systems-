@@ -219,7 +219,7 @@ def health_ready() -> dict[str, Any]:
         "timestamp": datetime.now(UTC).isoformat(),
         "checks": {
             "schemas": "up",
-            "llm_mode": os.getenv("LLM_MODE", "ollama"),
+            "llm_mode": os.getenv("LLM_MODE", "unconfigured"),
             "rag": "up",
             "guardrails": "up",
         },
@@ -368,12 +368,13 @@ def internal_chat(
         provider = resp.provider
         model = resp.model
         tokens = resp.usage.total_tokens
-    except Exception:
+    except Exception as exc:
+        err_name = type(exc).__name__
         provider = "local"
-        model = "deterministic-readonly-fallback"
+        model = "unavailable"
         tokens = 0
         reply = (
-            f"[{local_ts} ({effective_tz})] Read-only response: "
+            f"[{local_ts} ({effective_tz})] Read-only response unavailable ({err_name}): "
             f"matched {len(citations)} knowledge citation(s) and "
             f"{len(evidence_ids)} evidence item(s). "
             "No actions were executed."

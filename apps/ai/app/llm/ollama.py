@@ -18,7 +18,6 @@ from .base import (
 )
 
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
-DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
 
 
 class OllamaAdapter(LlmProviderAdapter):
@@ -33,7 +32,7 @@ class OllamaAdapter(LlmProviderAdapter):
     ) -> None:
         raw_url = base_url or os.getenv("OLLAMA_BASE_URL") or DEFAULT_OLLAMA_BASE_URL
         self._base_url = raw_url.rstrip("/")
-        self._model = model or os.getenv("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
+        self._model = (model if model is not None else os.getenv("OLLAMA_MODEL", "")).strip()
         self._client = client
 
     @property
@@ -44,11 +43,27 @@ class OllamaAdapter(LlmProviderAdapter):
     def default_model(self) -> str:
         return self._model
 
+    def _resolve_model(self, request: LlmRequest) -> str:
+        role_env = f"LLM_MODEL_{request.role_name.upper()}"
+        resolved = (
+            (request.model or "").strip()
+            or os.getenv(role_env, "").strip()
+            or self._model
+        )
+        if not resolved:
+            raise LlmProviderError(
+                f"Ollama model not configured for role '{request.role_name}'; "
+                f"set {role_env} or OLLAMA_MODEL",
+                provider=self.name,
+                retryable=False,
+            )
+        return resolved
+
     def is_configured(self) -> bool:
         return bool(self._base_url)
 
     def complete(self, request: LlmRequest) -> LlmResponse:
-        model = request.model or self._model
+        model = self._resolve_model(request)
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],

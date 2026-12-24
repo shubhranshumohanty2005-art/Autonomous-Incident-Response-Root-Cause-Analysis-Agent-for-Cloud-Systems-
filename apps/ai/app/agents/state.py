@@ -111,6 +111,7 @@ class GraphState(TypedDict, total=False):
     citations: list[KnowledgeCitation]
     hypotheses: list[Hypothesis]
     critic_summary: str
+    verdict: InvestigationVerdict
     inconclusive: bool
     root_cause: str | None
     confidence: float
