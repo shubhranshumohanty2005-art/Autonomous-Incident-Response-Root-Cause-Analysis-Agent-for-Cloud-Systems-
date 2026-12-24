@@ -9,11 +9,12 @@ from typing import Any, TypedDict
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.contracts import (
-    ActionType,
     AgentStep,
     Evidence,
     Hypothesis,
+    InvestigationVerdict,
     KnowledgeCitation,
+    ProposedActionType,
     RiskLevel,
     TimeRange,
 )
@@ -26,7 +27,7 @@ class ProposedAction(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    type: ActionType
+    type: ProposedActionType
     service: str
     risk: RiskLevel
     params: dict[str, Any] = Field(default_factory=dict)
@@ -47,9 +48,13 @@ class InvestigationCheckpoint(BaseModel):
 
 
 class InvestigationInput(BaseModel):
-    """Input payload for running an isolated, tenant-scoped investigation."""
+    """Input payload for running an isolated, tenant-scoped investigation.
 
-    model_config = ConfigDict(populate_by_name=True)
+    Uses ``extra='forbid'`` so schema mismatches (e.g. camelCase metric keys)
+    fail fast with HTTP 422 instead of silently falling back.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     orgId: str = Field(min_length=1, max_length=128)
     incidentId: str = Field(min_length=1, max_length=128)
@@ -64,6 +69,7 @@ class InvestigationInput(BaseModel):
     logs: dict[str, list[str]] = Field(default_factory=dict)
     metrics: dict[str, dict[str, float]] = Field(default_factory=dict)
     traces: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    missingSignals: list[str] = Field(default_factory=list)
     tokenBudget: int = Field(default=32_000, ge=500, le=200_000)
     minConfidence: float = Field(default=0.45, ge=0.0, le=1.0)
     maxSteps: int = Field(default=MAX_INVESTIGATION_STEPS, ge=1, le=MAX_INVESTIGATION_STEPS)
@@ -77,6 +83,7 @@ class InvestigationResult(BaseModel):
 
     orgId: str
     incidentId: str
+    verdict: InvestigationVerdict = "inconclusive"
     rootCause: str | None = None
     confidence: float = Field(ge=0.0, le=1.0)
     inconclusive: bool

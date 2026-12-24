@@ -30,6 +30,8 @@ ActionStatus = Literal[
     "failed",
 ]
 ActionType = Literal["restart", "rollback", "scale", "feature_flag"]
+ProposedActionType = Literal["restart", "rollback", "scale", "feature_flag", "none"]
+InvestigationVerdict = Literal["fault", "no_incident", "inconclusive"]
 AgentName = Literal[
     "planner",
     "logs",

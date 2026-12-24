@@ -54,6 +54,20 @@ export type ActionStatus = z.infer<typeof ActionStatusSchema>;
 export const ActionTypeSchema = z.enum(['restart', 'rollback', 'scale', 'feature_flag']);
 export type ActionType = z.infer<typeof ActionTypeSchema>;
 
+/** Advisory action types emitted by the AI investigator (includes explicit `none`). */
+export const ProposedActionTypeSchema = z.enum([
+  'restart',
+  'rollback',
+  'scale',
+  'feature_flag',
+  'none',
+]);
+export type ProposedActionType = z.infer<typeof ProposedActionTypeSchema>;
+
+/** Explicit investigation verdict distinguishing quiet/healthy windows from missing telemetry. */
+export const InvestigationVerdictSchema = z.enum(['fault', 'no_incident', 'inconclusive']);
+export type InvestigationVerdict = z.infer<typeof InvestigationVerdictSchema>;
+
 /** Multi-agent investigator role identifiers. */
 export const AgentNameSchema = z.enum([
   'planner',
