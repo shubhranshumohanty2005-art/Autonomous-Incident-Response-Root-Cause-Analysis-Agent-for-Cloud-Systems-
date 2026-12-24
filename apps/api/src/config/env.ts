@@ -28,6 +28,21 @@ const CommaListSchema = z
 
 const stripQuotes = (value: string): string => value.trim().replace(/^["']|["']$/g, '');
 
+const OptionalUrlSchema = z
+  .string()
+  .optional()
+  .default('')
+  .transform((v) => v.trim())
+  .refine((v) => {
+    if (!v) return true;
+    try {
+      const parsed = new URL(v);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Must be a valid http(s) URL when provided');
+
 const EnvInputSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -52,6 +67,9 @@ const EnvInputSchema = z
 
     AI_SERVICE_URL: z.url().default('http://localhost:8000'),
     EXECUTOR_SERVICE_URL: z.url().default('http://localhost:4012'),
+    PROMETHEUS_URL: OptionalUrlSchema,
+    LOKI_URL: OptionalUrlSchema,
+    TEMPO_URL: OptionalUrlSchema,
     EXECUTOR_SERVICE_TOKEN: z.string().optional().default(''),
     INTERNAL_SERVICE_TOKEN: z.string().min(16, 'INTERNAL_SERVICE_TOKEN must be at least 16 chars'),
     WEBHOOK_HMAC_SECRET: z.string().min(16, 'WEBHOOK_HMAC_SECRET must be at least 16 chars'),
@@ -150,6 +168,19 @@ const EnvInputSchema = z
           path: ['CORS_ORIGINS'],
           message: 'Wildcard CORS origins are forbidden in production.',
         });
+      }
+      for (const [name, value] of [
+        ['AI_SERVICE_URL', env.AI_SERVICE_URL],
+        ['EXECUTOR_SERVICE_URL', env.EXECUTOR_SERVICE_URL],
+      ] as const) {
+        const hostname = new URL(value).hostname.toLowerCase();
+        if (hostname === 'localhost' || hostname === '127.0.0.1') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: `${name} must not default to localhost/127.0.0.1 in production; configure an explicit service URL.`,
+          });
+        }
       }
     }
   });

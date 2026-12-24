@@ -179,8 +179,11 @@ export class ActionsService {
     private readonly executorClient?: ExecutorClient,
   ) {}
 
-  /** Checks both global env kill switch AND per-org persistent kill switch (with Redis cache). */
-  public async getKillSwitchState(orgId = 'org-default'): Promise<KillSwitchState> {
+  /** Checks both global env kill switch AND per-org persistent kill switch (with Redis cache). Fails closed on DB error. */
+  public async getKillSwitchState(orgId: string): Promise<KillSwitchState> {
+    if (!orgId || !orgId.trim()) {
+      throw Errors.badRequest('orgId is required to check kill switch state', 'ORG_ID_REQUIRED');
+    }
     if (this.env.REMEDIATION_KILL_SWITCH) {
       return {
         enabled: true,
@@ -200,30 +203,26 @@ export class ActionsService {
       }
     }
 
-    try {
-      const org = await OrganizationModel.findOne({ slug: orgId })
-        .select({
-          killSwitchEnabled: 1,
-          killSwitchReason: 1,
-          killSwitchUpdatedBy: 1,
-          killSwitchUpdatedAt: 1,
-        })
-        .lean();
+    const org = await OrganizationModel.findOne({ slug: orgId })
+      .select({
+        killSwitchEnabled: 1,
+        killSwitchReason: 1,
+        killSwitchUpdatedBy: 1,
+        killSwitchUpdatedAt: 1,
+      })
+      .lean();
 
-      if (org) {
-        const state: KillSwitchState = {
-          enabled: Boolean(org.killSwitchEnabled),
-          updatedBy: org.killSwitchUpdatedBy ?? 'system',
-          updatedAt: org.killSwitchUpdatedAt
-            ? new Date(org.killSwitchUpdatedAt).toISOString()
-            : new Date(0).toISOString(),
-          reason: org.killSwitchReason ?? 'Kill switch inactive (default)',
-        };
-        await this.redis.set(cacheKey, JSON.stringify(state), { ex: 60 });
-        return state;
-      }
-    } catch {
-      // Fallback below
+    if (org) {
+      const state: KillSwitchState = {
+        enabled: Boolean(org.killSwitchEnabled),
+        updatedBy: org.killSwitchUpdatedBy ?? 'system',
+        updatedAt: org.killSwitchUpdatedAt
+          ? new Date(org.killSwitchUpdatedAt).toISOString()
+          : new Date(0).toISOString(),
+        reason: org.killSwitchReason ?? 'Kill switch inactive (default)',
+      };
+      await this.redis.set(cacheKey, JSON.stringify(state), { ex: 60 });
+      return state;
     }
 
     return {
@@ -662,6 +661,11 @@ export class ActionsService {
         doc.status = 'failed';
       }
       await doc.save();
+    } else {
+      this.logger?.warn(
+        { orgId: params.orgId, actionId: doc._id.toString() },
+        'Executor client is not configured; action queued and remains approved pending execution',
+      );
     }
 
     const dto = toActionDto(doc);

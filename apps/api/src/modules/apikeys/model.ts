@@ -4,7 +4,7 @@ import { docId, toIso, toIsoRequired } from '../../lib/serialize.js';
 
 const apiKeySchema = new Schema(
   {
-    orgId: { type: String, required: true, default: 'org-default', maxlength: 128 },
+    orgId: { type: String, required: true, maxlength: 128 },
     name: { type: String, required: true, maxlength: 120 },
     prefix: { type: String, required: true, minlength: 4, maxlength: 24 },
     /** Peppered SHA-256 hash — plaintext key is NEVER persisted. */

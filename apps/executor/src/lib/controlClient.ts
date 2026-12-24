@@ -97,6 +97,7 @@ export class HttpDemoControlClient implements ControlClient {
         method: 'POST',
         headers: this.buildHeaders(),
         body: JSON.stringify({
+          ...req.params,
           service: req.targetService,
           targetVersion: req.targetVersion,
           params: req.params,

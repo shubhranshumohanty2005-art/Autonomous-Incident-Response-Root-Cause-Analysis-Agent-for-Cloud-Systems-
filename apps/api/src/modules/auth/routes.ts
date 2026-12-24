@@ -12,11 +12,13 @@ import {
   VerifyOtpResponseSchema,
 } from '@opspilot/shared';
 import type { AppEnv } from '../../config/env.js';
+import { hashWithPepper } from '../../lib/crypto.js';
 import type { RedisLike } from '../../lib/redis.js';
 import { createRequireAuth } from '../../middleware/auth.js';
 import { createCsrfMiddleware } from '../../middleware/csrf.js';
 import { createRateLimiter, getClientIp } from '../../middleware/rateLimit.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { recordAudit } from '../audit/service.js';
 import { toUserDto, UserModel } from '../users/model.js';
 import type { AuthService } from './service.js';
 
@@ -280,7 +282,6 @@ export function createAuthRouter(
       typeof req.cookies?.[env.TRUSTED_DEVICE_COOKIE_NAME] === 'string'
         ? (req.cookies[env.TRUSTED_DEVICE_COOKIE_NAME] as string)
         : undefined;
-    const { hashWithPepper } = await import('../../lib/crypto.js');
     const currentHash = currentCookie
       ? hashWithPepper(env.SESSION_HMAC_SECRET, currentCookie)
       : null;
@@ -292,8 +293,13 @@ export function createAuthRouter(
         continue;
       }
       try {
-        const parsed = JSON.parse(raw) as { userId?: string; createdAt?: string; expiresAt?: string };
-        if (parsed.userId !== auth.userId) continue;
+        const parsed = JSON.parse(raw) as {
+          userId?: string;
+          orgId?: string;
+          createdAt?: string;
+          expiresAt?: string;
+        };
+        if (parsed.userId !== auth.userId || (parsed.orgId && parsed.orgId !== auth.orgId)) continue;
         items.push({
           id: devHash,
           createdAt: parsed.createdAt ?? new Date().toISOString(),
@@ -315,9 +321,38 @@ export function createAuthRouter(
       const auth = req.auth!;
       const devId = String(req.params['id']);
       const isOwned = (await redis.smembers(`user_devices:${auth.userId}`)).includes(devId);
+      let revoked = false;
       if (isOwned) {
-        await redis.del(`td:${devId}`);
-        await redis.srem(`user_devices:${auth.userId}`, devId);
+        const rawTarget = await redis.get(`td:${devId}`);
+        if (rawTarget) {
+          try {
+            const target = JSON.parse(rawTarget) as { userId?: string; orgId?: string };
+            if (target.userId === auth.userId && (!target.orgId || target.orgId === auth.orgId)) {
+              await redis.del(`td:${devId}`);
+              await redis.srem(`user_devices:${auth.userId}`, devId);
+              revoked = true;
+            }
+          } catch {
+            await redis.del(`td:${devId}`);
+            await redis.srem(`user_devices:${auth.userId}`, devId);
+            revoked = true;
+          }
+        } else {
+          await redis.srem(`user_devices:${auth.userId}`, devId);
+        }
+      }
+      if (revoked) {
+        await recordAudit({
+          orgId: auth.orgId,
+          actorId: auth.userId,
+          actorRole: auth.role,
+          eventType: 'auth.trusted_device.revoked',
+          resourceType: 'trusted_device',
+          resourceId: devId.slice(0, 16),
+          outcome: 'succeeded',
+          ip: getClientIp(req),
+          requestId: req.requestId,
+        });
       }
       const remaining = await redis.smembers(`user_devices:${auth.userId}`);
       const items: Array<{ id: string; createdAt: string; expiresAt: string; current: boolean }> = [];
@@ -325,8 +360,13 @@ export function createAuthRouter(
         const raw = await redis.get(`td:${devHash}`);
         if (!raw) continue;
         try {
-          const parsed = JSON.parse(raw) as { userId?: string; createdAt?: string; expiresAt?: string };
-          if (parsed.userId !== auth.userId) continue;
+          const parsed = JSON.parse(raw) as {
+            userId?: string;
+            orgId?: string;
+            createdAt?: string;
+            expiresAt?: string;
+          };
+          if (parsed.userId !== auth.userId || (parsed.orgId && parsed.orgId !== auth.orgId)) continue;
           items.push({
             id: devHash,
             createdAt: parsed.createdAt ?? new Date().toISOString(),

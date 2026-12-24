@@ -396,7 +396,10 @@ export class AuthService {
     }
 
     const challenge = JSON.parse(raw) as StoredOtpChallenge;
-    const orgId = challenge.orgId ?? this.defaultOrgId;
+    if (!challenge.orgId) {
+      throw Errors.unauthorized(GENERIC_OTP_ERROR, 'INVALID_OTP');
+    }
+    const orgId = challenge.orgId;
     await this.checkLockout(challenge.userId);
 
     const candidateDigest = this.otpDigest(challengeId, code);
@@ -536,7 +539,10 @@ export class AuthService {
     }
 
     const challenge = JSON.parse(raw) as StoredOtpChallenge;
-    const orgId = challenge.orgId ?? this.defaultOrgId;
+    if (!challenge.orgId) {
+      throw Errors.unauthorized(GENERIC_OTP_ERROR, 'INVALID_OTP');
+    }
+    const orgId = challenge.orgId;
     await this.checkLockout(challenge.userId);
 
     const cooldownKey = `otp:cooldown:${challengeId}`;
