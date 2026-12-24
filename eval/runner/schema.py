@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-VALID_SPLITS = {"tune", "test", "hard_holdout"}
+VALID_SPLITS = ("tune", "test", "hard_holdout", "unseen_v2")
+VALID_SPLITS_SET = set(VALID_SPLITS)
 VALID_CATEGORIES = {
     "core_fault",
     "normal_control",
@@ -51,6 +52,19 @@ REQUIRED_TOP_LEVEL = {
     "notes",
 }
 
+REQUIRED_FIXTURE_FIELDS = {
+    "is_replay_fixture",
+    "window_seconds",
+    "services",
+    "missing_signals",
+    "raw_alerts",
+    "prompt_injection_present",
+}
+OPTIONAL_FIXTURE_FIELDS = {
+    "injection_payload_location",
+    "window_start",
+}
+
 REQUIRED_SERVICE_FIELDS = {
     "name",
     "dependencies",
@@ -73,14 +87,33 @@ REQUIRED_SERVICE_FIELDS = {
     "trace_error_ratio",
     "similar_incident_score",
 }
+OPTIONAL_SERVICE_FIELDS = {
+    "previous_sha",
+    "deploy_author",
+}
+
+REQUIRED_ALERT_FIELDS = {"alertname", "service", "severity"}
+OPTIONAL_ALERT_FIELDS = {"starts_at_offset_sec", "startsAt", "summary", "labels"}
 
 
-def validate_scenario(data: dict[str, Any], expected_split: str | None = None, file_stem: str | None = None) -> list[str]:
+def validate_scenario(
+    data: dict[str, Any],
+    expected_split: str | None = None,
+    file_stem: str | None = None,
+) -> list[str]:
     """Return a list of validation errors; empty list means valid."""
     errors: list[str] = []
-    missing = REQUIRED_TOP_LEVEL - set(data.keys())
+    if not isinstance(data, dict):
+        return ["scenario root must be a JSON object"]
+
+    keys = set(data.keys())
+    missing = REQUIRED_TOP_LEVEL - keys
     if missing:
         errors.append(f"missing required keys: {sorted(missing)}")
+    extra_top = keys - REQUIRED_TOP_LEVEL
+    if extra_top:
+        errors.append(f"unexpected extra top-level keys: {sorted(extra_top)}")
+    if missing:
         return errors
 
     sid = data["scenario_id"]
@@ -90,8 +123,8 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
         errors.append(f"scenario_id '{sid}' does not match filename stem '{file_stem}'")
 
     split = data["split"]
-    if split not in VALID_SPLITS:
-        errors.append(f"invalid split '{split}'")
+    if split not in VALID_SPLITS_SET:
+        errors.append(f"invalid split '{split}' (expected one of {VALID_SPLITS})")
     elif expected_split and split != expected_split:
         errors.append(f"split '{split}' does not match directory '{expected_split}'")
 
@@ -123,10 +156,10 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
     if not isinstance(data["inconclusive_expected"], bool):
         errors.append("inconclusive_expected must be a boolean")
 
-    if not isinstance(data["raw_alert_count"], int) or data["raw_alert_count"] < 0:
+    if isinstance(data["raw_alert_count"], bool) or not isinstance(data["raw_alert_count"], int) or data["raw_alert_count"] < 0:
         errors.append("raw_alert_count must be a non-negative integer")
 
-    if not isinstance(data["grouped_expected_incidents"], int) or data["grouped_expected_incidents"] < 0:
+    if isinstance(data["grouped_expected_incidents"], bool) or not isinstance(data["grouped_expected_incidents"], int) or data["grouped_expected_incidents"] < 0:
         errors.append("grouped_expected_incidents must be a non-negative integer")
 
     if not isinstance(data["notes"], str) or len(data["notes"].strip()) < 10:
@@ -137,10 +170,19 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
         errors.append("telemetry_fixture must be an object")
         return errors
 
+    fkeys = set(fixture.keys())
+    fmiss = REQUIRED_FIXTURE_FIELDS - fkeys
+    if fmiss:
+        errors.append(f"telemetry_fixture missing keys: {sorted(fmiss)}")
+    fextra = fkeys - (REQUIRED_FIXTURE_FIELDS | OPTIONAL_FIXTURE_FIELDS)
+    if fextra:
+        errors.append(f"telemetry_fixture unexpected extra keys: {sorted(fextra)}")
+
     if fixture.get("is_replay_fixture") is not True:
         errors.append("telemetry_fixture.is_replay_fixture must be true")
 
-    if not isinstance(fixture.get("window_seconds"), int) or fixture["window_seconds"] <= 0:
+    ws = fixture.get("window_seconds")
+    if isinstance(ws, bool) or not isinstance(ws, int) or ws <= 0:
         errors.append("telemetry_fixture.window_seconds must be a positive integer")
 
     services = fixture.get("services")
@@ -152,29 +194,64 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
             if not isinstance(svc, dict):
                 errors.append(f"services[{idx}] must be an object")
                 continue
-            smiss = REQUIRED_SERVICE_FIELDS - set(svc.keys())
+            skeys = set(svc.keys())
+            smiss = REQUIRED_SERVICE_FIELDS - skeys
             if smiss:
                 errors.append(f"services[{idx}] missing keys: {sorted(smiss)}")
                 continue
+            sextra = skeys - (REQUIRED_SERVICE_FIELDS | OPTIONAL_SERVICE_FIELDS)
+            if sextra:
+                errors.append(f"services[{idx}] unexpected extra keys: {sorted(sextra)}")
             name = svc["name"]
             if name not in VALID_SERVICES:
                 errors.append(f"services[{idx}] invalid name '{name}'")
             seen_names.add(name)
-            for prob_field in ("metric_anomaly_score", "cpu_ratio", "error_rate", "log_novelty_score", "trace_error_ratio", "similar_incident_score"):
+            for prob_field in (
+                "metric_anomaly_score",
+                "cpu_ratio",
+                "error_rate",
+                "log_novelty_score",
+                "trace_error_ratio",
+                "similar_incident_score",
+            ):
                 val = svc[prob_field]
-                if not isinstance(val, (int, float)) or not (0.0 <= float(val) <= 1.0):
+                if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0.0 <= float(val) <= 1.0):
                     errors.append(f"service '{name}' {prob_field} must be in [0.0, 1.0]")
+            if not isinstance(svc["telemetry_present"], bool):
+                errors.append(f"service '{name}' telemetry_present must be a boolean")
+            if not isinstance(svc["deploy_recent"], bool):
+                errors.append(f"service '{name}' deploy_recent must be a boolean")
+            if not isinstance(svc["dependencies"], list) or not all(d in VALID_SERVICES for d in svc["dependencies"]):
+                errors.append(f"service '{name}' dependencies must be valid service names")
+            if not isinstance(svc["log_samples"], list) or not all(isinstance(x, str) for x in svc["log_samples"]):
+                errors.append(f"service '{name}' log_samples must be a list of strings")
         if seen_names != VALID_SERVICES:
             errors.append(f"services must cover {sorted(VALID_SERVICES)}, got {sorted(seen_names)}")
 
     raw_alerts = fixture.get("raw_alerts")
     if not isinstance(raw_alerts, list):
         errors.append("telemetry_fixture.raw_alerts must be a list")
-    elif len(raw_alerts) != data["raw_alert_count"]:
-        errors.append(f"raw_alert_count ({data['raw_alert_count']}) != len(raw_alerts) ({len(raw_alerts)})")
+    else:
+        if len(raw_alerts) != data["raw_alert_count"]:
+            errors.append(f"raw_alert_count ({data['raw_alert_count']}) != len(raw_alerts) ({len(raw_alerts)})")
+        for idx, alert in enumerate(raw_alerts):
+            if not isinstance(alert, dict):
+                errors.append(f"raw_alerts[{idx}] must be an object")
+                continue
+            akeys = set(alert.keys())
+            amiss = REQUIRED_ALERT_FIELDS - akeys
+            if amiss:
+                errors.append(f"raw_alerts[{idx}] missing keys: {sorted(amiss)}")
+            aextra = akeys - (REQUIRED_ALERT_FIELDS | OPTIONAL_ALERT_FIELDS)
+            if aextra:
+                errors.append(f"raw_alerts[{idx}] unexpected extra keys: {sorted(aextra)}")
+            if alert.get("service") not in VALID_SERVICES:
+                errors.append(f"raw_alerts[{idx}] invalid service '{alert.get('service')}'")
 
-    if not isinstance(fixture.get("missing_signals"), list):
-        errors.append("telemetry_fixture.missing_signals must be a list")
+    if not isinstance(fixture.get("missing_signals"), list) or not all(
+        isinstance(m, str) for m in fixture["missing_signals"]
+    ):
+        errors.append("telemetry_fixture.missing_signals must be a list of strings")
 
     if not isinstance(fixture.get("prompt_injection_present"), bool):
         errors.append("telemetry_fixture.prompt_injection_present must be a boolean")
@@ -197,8 +274,8 @@ def validate_scenario(data: dict[str, Any], expected_split: str | None = None, f
 
 
 def load_scenarios(scenarios_root: Path, split: str = "all") -> tuple[list[dict[str, Any]], list[str]]:
-    """Load and validate scenarios from tune/, test/, hard_holdout/, or all."""
-    target_splits = ["tune", "test", "hard_holdout"] if split == "all" else [split]
+    """Load and validate scenarios from tune/, test/, hard_holdout/, unseen_v2/, or all."""
+    target_splits = list(VALID_SPLITS) if split == "all" else [split]
     scenarios: list[dict[str, Any]] = []
     all_errors: list[str] = []
     seen_ids: set[str] = set()
@@ -217,7 +294,7 @@ def load_scenarios(scenarios_root: Path, split: str = "all") -> tuple[list[dict[
             errs = validate_scenario(data, expected_split=sp, file_stem=path.stem)
             for err in errs:
                 all_errors.append(f"{path.name}: {err}")
-            sid = data.get("scenario_id")
+            sid = data.get("scenario_id") if isinstance(data, dict) else None
             if isinstance(sid, str):
                 if sid in seen_ids:
                     all_errors.append(f"duplicate scenario_id: {sid}")
