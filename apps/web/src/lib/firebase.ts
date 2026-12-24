@@ -38,6 +38,12 @@ function formatFirebaseError(err: unknown, fallback: string): Error {
       const origin = typeof window !== 'undefined' ? window.location.origin : 'this site';
       return new Error(`Browser blocked the sign-in popup. Allow popups for ${origin} and retry.`);
     }
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return new Error(
+        `Domain "${host}" is not authorized in Firebase Auth. Open http://localhost:5173/login (or add "${host}" in Firebase Console → Authentication → Settings → Authorized domains).`,
+      );
+    }
     default:
       return err instanceof Error ? err : new Error(fallback);
   }

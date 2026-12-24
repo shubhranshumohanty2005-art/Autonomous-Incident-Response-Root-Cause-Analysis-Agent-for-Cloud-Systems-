@@ -5,11 +5,11 @@
 ## Pre-Demo Setup (run 3 minutes before presenting)
 
 1. Confirm Docker Desktop is running and `.env` is configured (never display `.env` on screen).
-2. Start the full stack:
+2. Start the full stack (starts Docker `core`, `ai` with real embeddings, `observability`, `demo` + host `api`, `executor`, `hmac-relay`, and `web` on **`http://localhost:5173`**):
    ```bat
    run.bat full
    ```
-   Verify Prometheus targets are up (`10/10` healthy at `http://127.0.0.1:9090/targets`), Grafana is available (`http://127.0.0.1:3001`), and the web UI loads at `http://127.0.0.1:5173`.
+   Verify Prometheus targets are up (`10/10` healthy at `http://localhost:9090/targets`), Grafana is available (`http://localhost:3001`), and the web UI loads at **`http://localhost:5173`** (use `localhost`, **not** `127.0.0.1`, for Firebase Auth and `SameSite=Strict` cookies).
 3. Keep the backup recorded mode (`LLM_MODE=recorded`) noted in case venue Wi-Fi or free-tier LLM rate limits flake during the talk.
 
 ---
@@ -18,7 +18,7 @@
 
 | Time | Segment | What to Show / Run | Key Takeaway |
 | :--- | :--- | :--- | :--- |
-| **0:00–0:35** | **Problem & Landing Page** | Open `http://127.0.0.1:5173/` (public control-room landing page, toggle dark/light theme). | Modern SaaS incidents scatter signals across logs, metrics, traces, and deploys. OpsPilot correlates, investigates, cites, and proposes safe fixes — never auto-executing high-risk changes without a human. |
+| **0:00–0:35** | **Problem & Landing Page** | Open `http://localhost:5173/` (public control-room landing page, toggle dark/light theme). | Modern SaaS incidents scatter signals across logs, metrics, traces, and deploys. OpsPilot correlates, investigates, cites, and proposes safe fixes — never auto-executing high-risk changes without a human. |
 | **0:35–1:10** | **Auth & Tenant Security** | Click **Sign in** → explain Google Sign-In (Firebase) + HMAC Email OTP (5m TTL, single-use, 5 attempts → 15m lock) + RFC 6238 TOTP for high-risk approvals. | Multi-tenant `orgId` comes strictly from the verified session or hashed API key — never from request bodies. |
 | **1:10–1:55** | **Inject `bad_deploy` Chaos** | Run `demo/chaos/bad_deploy/start.ps1` (with `OPSPILOT_DEMO_ONLY=1`). Show `checkout:8102` flipping from `v1.4.1` (`1500ms`) → `v1.4.2-bad` (`9f8e7d6c5b4a`, `50ms`). Watch Prometheus error rate spike (`0.000 → 0.734`) and `HighErrorRate` + `UpstreamTimeoutSpike` transition `pending → firing` (~45s). | Real OpenTelemetry-instrumented microservices, real load generator, real Prometheus alert rules — not canned animations. |
 | **1:55–2:55** | **Correlate & Parallel LangGraph Investigation** | Show Alertmanager HMAC-signed webhook → **1 correlated incident** (critical). Open Incident Detail: parallel agent lanes (`planner` → `logs`, `metrics`, `traces`, `code_change` → `knowledge` Qdrant RAG → `synthesizer` → `critic`). | Every hypothesis is backed by real evidence IDs; `critic` rejects unsupported claims. Groq (`openai/gpt-oss-20b`) handles fast roles; NVIDIA NIM (`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`) handles heavy reasoning. |

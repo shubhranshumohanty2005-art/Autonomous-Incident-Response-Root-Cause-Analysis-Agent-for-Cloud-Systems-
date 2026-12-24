@@ -147,16 +147,14 @@ describe('LandingPage', () => {
     expect(results).toHaveTextContent(/100\.0%/);
     expect(results).toHaveTextContent(/not live llm accuracy/i);
 
-    expect(results).toHaveTextContent(/hard_holdout/i);
-    expect(results).toHaveTextContent(/8 unseen scenarios/i);
-    expect(results).toHaveTextContent(/50\.0%/);
-    expect(results).toHaveTextContent(/83\.3%/);
-    expect(results).toHaveTextContent(/0\.0%/);
-    expect(results).toHaveTextContent(/62\.5%/);
-
-    expect(results).toHaveTextContent(
-      /live llm evaluations are labelled separately once completed with non-zero tokens and verified model ids/i,
-    );
+    expect(results).toHaveTextContent(/unseen_v2/i);
+    expect(results).toHaveTextContent(/only 12 scenarios/i);
+    expect(results).toHaveTextContent(/commit a053e8f/i);
+    expect(results).toHaveTextContent(/offline hash embeddings/i);
+    expect(results).toHaveTextContent(/1 of 2 \(50\.0%\)/i);
+    expect(results).toHaveTextContent(/weighted_heuristic also scored 100\.0% top-1/i);
+    expect(results).toHaveTextContent(/8\.3%/);
+    expect(results).toHaveTextContent(/43,323 tokens/i);
     expect(results).toHaveTextContent(/zero fabricated customer quotes or sla numbers/i);
 
     const text = container.textContent ?? '';

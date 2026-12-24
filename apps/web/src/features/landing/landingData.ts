@@ -306,8 +306,22 @@ export interface EvalMetricRow {
 export const TEST_SPLIT_RESULTS: readonly EvalMetricRow[] = [
   { baseline: 'blame_latest_deploy', top1: 27.8 },
   { baseline: 'largest_anomaly', top1: 11.1 },
-  { baseline: 'weighted_heuristic', top1: 100.0, note: 'Synthetic fixture alignment' },
+  { baseline: 'weighted_heuristic', top1: 100.0, note: 'Synthetic fixture alignment (non-LLM)' },
 ];
+
+export const UNSEEN_V2_RESULTS: readonly EvalMetricRow[] = [
+  { baseline: 'blame_latest_deploy', top1: 25.0, note: 'Non-LLM baseline · FA 50.0% (1/2) · WrAct 58.3%' },
+  { baseline: 'largest_anomaly', top1: 75.0, note: 'Non-LLM baseline · FA 50.0% (1/2) · WrAct 75.0%' },
+  { baseline: 'weighted_heuristic', top1: 100.0, note: 'Non-LLM baseline · FA 50.0% (1/2) · WrAct 16.7%' },
+  { baseline: 'ai:multi_agent:groq:rag-on', top1: 100.0, note: 'Live LLM (commit a053e8f, offline embeddings) · 43,323 tokens · 31 fallback steps (3 errors)' },
+];
+
+export const UNSEEN_V2_BREAKDOWN = [
+  { label: 'Top-1 (LLM & Heuristic)', value: '100.0%', hint: 'Both live LLM and weighted_heuristic scored 100.0% on 8 fault scenarios' },
+  { label: 'False Alarms', value: '1 / 2 (50%)', hint: 'Quiet control passed; noisy normal + benign deploy triggered inconclusive' },
+  { label: 'Wrong Action (LLM)', value: '8.3%', hint: '1 / 12 scenarios vs 16.7% weighted_heuristic baseline' },
+  { label: 'Errors / Fallbacks', value: '3 / 31', hint: '12 local RAG, 9 tool-only, 7 deterministic scorer/critic, 3 errors' },
+] as const;
 
 export const HARD_HOLDOUT_RESULTS: readonly EvalMetricRow[] = [
   { baseline: 'blame_latest_deploy', top1: 50.0 },
@@ -334,15 +348,15 @@ export const TECH_STACK_GROUPS: readonly TechStackGroup[] = [
   },
   {
     category: 'API & Executor',
-    items: ['Node.js / Fastify', 'BullMQ', 'Socket.IO', 'RFC 6238 TOTP', 'SHA-256 Audit Chain', 'Isolated apps/executor'],
+    items: ['Node.js / Express 5', 'BullMQ', 'Socket.IO', 'RFC 6238 TOTP', 'SHA-256 Audit Chain', 'Isolated apps/executor'],
   },
   {
     category: 'AI / ML / RAG',
-    items: ['Python / FastAPI', 'LangGraph', 'Qdrant Hybrid RAG', 'Ollama (local)', 'Groq / NVIDIA NIM', 'TS/Python Redaction'],
+    items: ['Python / FastAPI', 'LangGraph', 'Qdrant Hybrid RAG', 'all-MiniLM-L6-v2 (Docker)', 'Groq / NVIDIA NIM', 'TS/Python Redaction'],
   },
   {
     category: 'Data & Observability',
-    items: ['PostgreSQL', 'Redis', 'OpenTelemetry Collector', 'Prometheus', 'Grafana Loki', 'Grafana Tempo'],
+    items: ['MongoDB', 'Redis (noeviction)', 'OpenTelemetry Collector', 'Prometheus', 'Grafana Loki', 'Grafana Tempo'],
   },
 ];
 

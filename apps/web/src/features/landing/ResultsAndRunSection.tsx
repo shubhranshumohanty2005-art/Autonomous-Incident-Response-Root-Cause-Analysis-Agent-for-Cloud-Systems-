@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { AlertCircle, Check, Copy, Layers, Terminal } from 'lucide-react';
 import {
-  HARD_HOLDOUT_BREAKDOWN,
-  HARD_HOLDOUT_RESULTS,
   RUN_COMMANDS,
   TECH_STACK_GROUPS,
   TEST_SPLIT_RESULTS,
+  UNSEEN_V2_BREAKDOWN,
+  UNSEEN_V2_RESULTS,
   type EvalMetricRow,
 } from './landingData';
 import { Reveal, SectionHeading } from './LandingMotion';
@@ -69,8 +69,8 @@ export function ResultsAndRunSection() {
             <SectionHeading
               id="results-heading"
               eyebrow="Measured Results"
-              title="Verified non-LLM baselines, reported verbatim"
-              description="Every metric below is labelled with its dataset split, scenario count, and execution mode. No fabricated customer quotes, SLA claims, or unverified LLM scores."
+              title="Honest replay evaluations, limitations included"
+              description="Every metric below states its split, scenario count, commit, and execution mode verbatim. On root cause, the live LLM agent did not outperform the weighted_heuristic baseline."
             />
           </Reveal>
 
@@ -104,7 +104,7 @@ export function ResultsAndRunSection() {
               </p>
             </Reveal>
 
-            {/* hard_holdout split */}
+            {/* unseen_v2 frozen live run */}
             <Reveal
               delay={0.08}
               className="flex flex-col rounded-xl border border-border-strong bg-surface p-5 sm:p-6"
@@ -112,23 +112,23 @@ export function ResultsAndRunSection() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-warn">
-                    hard_holdout split · 8 unseen scenarios
+                    unseen_v2 split · only 12 scenarios
                   </span>
                   <h3 className="mt-1 text-lg font-semibold text-fg">
-                    Noisy &amp; Ambiguous Baselines
+                    Frozen Live Run (commit a053e8f)
                   </h3>
                 </div>
                 <span className="rounded-md border border-border-strong bg-surface-sunken px-2.5 py-1 font-mono text-[10px] font-medium text-fg-secondary">
-                  Mode: Non-LLM
+                  Offline Embeddings · Single Run
                 </span>
               </div>
 
               <div className="mt-6">
-                <BaselineBars rows={HARD_HOLDOUT_RESULTS} />
+                <BaselineBars rows={UNSEEN_V2_RESULTS} />
               </div>
 
               <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {HARD_HOLDOUT_BREAKDOWN.map((metric) => (
+                {UNSEEN_V2_BREAKDOWN.map((metric) => (
                   <div
                     key={metric.label}
                     className="rounded-lg border border-border bg-surface-elevated px-3 py-2.5"
@@ -142,11 +142,14 @@ export function ResultsAndRunSection() {
                 ))}
               </div>
               <p className="mt-3 text-[11px] text-fg-muted leading-relaxed">
-                Breakdown shown for <code className="font-mono text-fg-secondary">weighted_heuristic</code>{' '}
-                on <code className="font-mono text-fg-secondary">hard_holdout</code>. Elevated{' '}
-                <code className="font-mono text-fg-secondary">WrAct 62.5%</code> and{' '}
-                <code className="font-mono text-fg-secondary">FA 100.0%</code> reinforce why
-                human TOTP approval gates are mandatory.
+                Small sample caveat: <code className="font-mono text-fg-secondary">unseen_v2</code>{' '}
+                has only <strong className="text-fg">12 scenarios</strong> (8 fault, 2 control, 2
+                inconclusive). <code className="font-mono text-fg-secondary">weighted_heuristic</code>{' '}
+                also scored <strong className="text-fg">100.0% Top-1</strong>, so we do{' '}
+                <strong className="text-fg">not</strong> claim the LLM agent beats baselines on root
+                cause. False alarms were <strong className="text-fg">1 of 2 (50.0%)</strong>, and
+                the run used <strong className="text-fg">offline hash embeddings</strong> on Windows
+                (commit <code className="font-mono text-fg-secondary">a053e8f</code>).
               </p>
             </Reveal>
           </div>
@@ -158,8 +161,9 @@ export function ResultsAndRunSection() {
                 aria-hidden="true"
               />
               <p className="leading-relaxed">
-                Live LLM evaluations are labelled separately once completed with non-zero tokens
-                and verified model IDs. Zero fabricated customer quotes or SLA numbers.
+                Full reports live in <code className="font-mono text-fg">eval/reports/</code>. The
+                earlier <code className="font-mono text-fg">88.9%</code> run is marked superseded.
+                Zero fabricated customer quotes or SLA numbers.
               </p>
             </div>
           </Reveal>
@@ -178,7 +182,7 @@ export function ResultsAndRunSection() {
               id="stack-heading"
               eyebrow="Tech Stack"
               title="Modular monorepo built for clear separation"
-              description="Web UI, Node/Fastify API, isolated remediation executor, Python LangGraph AI worker, and OpenTelemetry observability backends."
+              description="Web UI, Node/Express 5 API, isolated remediation executor, Python LangGraph AI worker, and OpenTelemetry observability backends."
             />
           </Reveal>
 
