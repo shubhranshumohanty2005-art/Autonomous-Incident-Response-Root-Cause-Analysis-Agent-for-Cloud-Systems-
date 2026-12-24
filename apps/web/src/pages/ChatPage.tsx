@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Clock, Send, ShieldAlert, Sparkles, Wifi, WifiOff } from 'lucide-react';
 import type { ChatMessage, KnowledgeCitation } from '@opspilot/shared';
 import { apiClient } from '@/api/client';
-import { SEED_MOCK_CHAT_MESSAGES } from '@/api/mockData';
 import { useIncidentsQuery } from '@/api/queries';
 import { env } from '@/lib/env';
 import { formatDateTimeWithTz } from '@/lib/format';
@@ -20,25 +19,78 @@ import {
   Select,
 } from '@/components/ui';
 
-const COMMON_TIMEZONES = ['UTC', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Asia/Kolkata'];
+const COMMON_TIMEZONES = [
+  'UTC',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Europe/London',
+  'Asia/Kolkata',
+];
+
+function createSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `chat-${crypto.randomUUID()}`;
+  }
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function ChatPage() {
   const timezone = useUiStore((s) => s.timezone);
   const setTimezone = useUiStore((s) => s.setTimezone);
+  const addToast = useUiStore((s) => s.addToast);
   const incidentsQuery = useIncidentsQuery({ limit: 15 });
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    env.useMocks ? structuredClone(SEED_MOCK_CHAT_MESSAGES) : [],
-  );
+  const [sessionId] = useState<string>(() => createSessionId());
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(env.useMocks);
   const [input, setInput] = useState('');
-  const [incidentId, setIncidentId] = useState('inc-mock-001');
+  const [incidentId, setIncidentId] = useState('');
   const [sending, setSending] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [activeCitation, setActiveCitation] = useState<KnowledgeCitation | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const streamTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!env.useMocks) {
+      setHistoryLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setHistoryLoading(true);
+    apiClient
+      .getChatHistory(sessionId)
+      .then((res) => {
+        if (!cancelled) setMessages(res.messages);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            title: 'Could not load chat history',
+            description: err instanceof Error ? err.message : 'Unexpected error',
+            tone: 'error',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, addToast]);
+
+  useEffect(() => {
+    const clearPendingTimeout = () => {
+      if (streamTimeoutRef.current !== null) {
+        window.clearTimeout(streamTimeoutRef.current);
+        streamTimeoutRef.current = null;
+      }
+    };
+
     const offToken = onChatToken((payload) => {
+      if (payload.sessionId !== sessionId) return;
+      clearPendingTimeout();
       setMessages((prev) => {
         const idx = prev.findIndex((m) => m.id === payload.messageId);
         if (idx >= 0) {
@@ -72,7 +124,10 @@ export function ChatPage() {
 
     const socket = getSocket();
     if (!socket) {
-      return offToken;
+      return () => {
+        clearPendingTimeout();
+        offToken();
+      };
     }
 
     const onConnect = () => setSocketConnected(true);
@@ -83,11 +138,12 @@ export function ChatPage() {
     socket.on('disconnect', onDisconnect);
 
     return () => {
+      clearPendingTimeout();
       offToken();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     };
-  }, [incidentId, timezone]);
+  }, [sessionId, incidentId, timezone]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -100,7 +156,7 @@ export function ChatPage() {
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
-      sessionId: 'sess-mock-default',
+      sessionId,
       incidentId: incidentId || null,
       role: 'user',
       content: trimmed,
@@ -115,7 +171,7 @@ export function ChatPage() {
 
     try {
       const res = await apiClient.sendChat({
-        sessionId: 'sess-mock-default',
+        sessionId,
         incidentId: incidentId || null,
         message: trimmed,
         timezone,
@@ -150,15 +206,41 @@ export function ChatPage() {
             if (i === chunks.length - 1) setSending(false);
           }, (i + 1) * 45);
         });
+        return;
       }
+
+      // Guard against indefinite spinner if live Socket.IO event never arrives
+      if (streamTimeoutRef.current !== null) {
+        window.clearTimeout(streamTimeoutRef.current);
+      }
+      streamTimeoutRef.current = window.setTimeout(async () => {
+        streamTimeoutRef.current = null;
+        try {
+          const history = await apiClient.getChatHistory(res.sessionId);
+          setMessages(history.messages);
+        } catch (pollErr) {
+          addToast({
+            title: 'Stream timed out',
+            description:
+              pollErr instanceof Error
+                ? pollErr.message
+                : 'Live reply was not received. Check WebSocket connection and retry.',
+            tone: 'warning',
+          });
+        } finally {
+          setSending(false);
+        }
+      }, 15_000);
     } catch (err) {
+      const errorText = err instanceof Error ? err.message : 'Unable to send message.';
+      addToast({ title: 'Chat request failed', description: errorText, tone: 'error' });
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
-          sessionId: 'sess-mock-default',
+          sessionId,
           role: 'assistant',
-          content: err instanceof Error ? err.message : 'Unable to send message.',
+          content: errorText,
           citations: [],
           evidenceIds: [],
           timezone,
@@ -239,7 +321,11 @@ export function ChatPage() {
 
       <Card className="flex-1 flex flex-col overflow-hidden">
         <CardContent className="flex-1 overflow-y-auto p-5 space-y-4">
-          {messages.length === 0 ? (
+          {historyLoading ? (
+            <div className="h-full flex items-center justify-center text-xs text-fg-muted">
+              Loading conversation history…
+            </div>
+          ) : messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-fg-muted space-y-2 py-12">
               <Sparkles className="h-8 w-8 text-accent" aria-hidden="true" />
               <p className="text-sm font-medium text-fg">Ask about any incident or runbook</p>
@@ -251,10 +337,7 @@ export function ChatPage() {
             messages.map((msg) => {
               const isUser = msg.role === 'user';
               return (
-                <div
-                  key={msg.id}
-                  className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
-                >
+                <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
                   <div
                     className={`max-w-[85%] sm:max-w-[75%] rounded-xl px-4 py-3 space-y-2 border ${
                       isUser
@@ -291,7 +374,10 @@ export function ChatPage() {
                             onClick={() => setActiveCitation(cit)}
                             className="cursor-pointer"
                           >
-                            <Badge tone="accent" className="font-mono text-[10px] hover:brightness-110">
+                            <Badge
+                              tone="accent"
+                              className="font-mono text-[10px] hover:brightness-110"
+                            >
                               <BookOpen className="h-3 w-3" aria-hidden="true" />
                               {cit.chunkId}
                             </Badge>
@@ -307,7 +393,10 @@ export function ChatPage() {
           <div ref={endRef} />
         </CardContent>
 
-        <form onSubmit={handleSend} className="p-3.5 border-t border-border bg-surface-elevated/60 flex items-center gap-2.5">
+        <form
+          onSubmit={handleSend}
+          className="p-3.5 border-t border-border bg-surface-elevated/60 flex items-center gap-2.5"
+        >
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -315,7 +404,13 @@ export function ChatPage() {
             aria-label="Chat message input"
             disabled={sending}
           />
-          <Button type="submit" variant="primary" size="md" loading={sending} disabled={!input.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            loading={sending}
+            disabled={!input.trim()}
+          >
             <Send className="h-4 w-4" aria-hidden="true" />
             Send
           </Button>

@@ -24,11 +24,13 @@ import {
   useConfirmTotpMutation,
   useCreateApiKeyMutation,
   useKillSwitchQuery,
+  useOrganizationQuery,
   useRevokeApiKeyMutation,
   useRevokeTrustedDeviceMutation,
   useSetupTotpMutation,
   useToggleKillSwitchMutation,
   useTrustedDevicesQuery,
+  useUpdateOrganizationMutation,
   useUpdateUserRoleMutation,
   useUsersQuery,
   useVerifyAuditChainMutation,
@@ -48,6 +50,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  ErrorState,
   Input,
   MockBanner,
   Modal,
@@ -55,7 +58,7 @@ import {
   Textarea,
 } from '@/components/ui';
 
-type SettingsTab = 'totp' | 'devices' | 'users' | 'apikeys' | 'safety' | 'audit';
+type SettingsTab = 'totp' | 'devices' | 'org' | 'users' | 'apikeys' | 'safety' | 'audit';
 
 export function SettingsPage() {
   const user = useAuthStore((s) => s.user);
@@ -81,6 +84,8 @@ export function SettingsPage() {
 
   const devicesQuery = useTrustedDevicesQuery();
   const revokeDevice = useRevokeTrustedDeviceMutation();
+  const orgQuery = useOrganizationQuery(true);
+  const updateOrg = useUpdateOrganizationMutation();
   const usersQuery = useUsersQuery(isAdmin);
   const updateRole = useUpdateUserRoleMutation();
   const apiKeysQuery = useApiKeysQuery(isAdmin);
@@ -96,6 +101,7 @@ export function SettingsPage() {
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Laptop; adminOnly?: boolean }> = [
     { id: 'totp', label: 'Authenticator (TOTP)', icon: Smartphone },
     { id: 'devices', label: 'Trusted Devices', icon: Laptop },
+    { id: 'org', label: 'Organization & LLM', icon: Building2, adminOnly: true },
     { id: 'users', label: 'Users & Roles', icon: Users, adminOnly: true },
     { id: 'apikeys', label: 'API Keys', icon: KeyRound, adminOnly: true },
     { id: 'safety', label: 'Kill Switch', icon: ShieldOff, adminOnly: true },
@@ -147,8 +153,9 @@ export function SettingsPage() {
   };
 
   const ksEnabled = killSwitchQuery.data?.enabled ?? false;
-  const activeOrgId = organization?.id ?? user?.orgId ?? 'org-default';
-  const allowCloudLlm = Boolean(organization?.allowCloudLlm);
+  const activeOrg = orgQuery.data ?? organization;
+  const activeOrgId = activeOrg?.id ?? user?.orgId ?? 'org-default';
+  const allowCloudLlm = Boolean(activeOrg?.allowCloudLlm);
   const isAdminOnlyTab = tab !== 'devices' && tab !== 'totp';
 
   return (
@@ -413,7 +420,16 @@ export function SettingsPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {(devicesQuery.data ?? []).length === 0 ? (
+            {devicesQuery.isError ? (
+              <ErrorState
+                message={
+                  devicesQuery.error instanceof Error
+                    ? devicesQuery.error.message
+                    : 'Failed to load trusted devices.'
+                }
+                onRetry={() => void devicesQuery.refetch()}
+              />
+            ) : (devicesQuery.data ?? []).length === 0 ? (
               <EmptyState
                 icon={<Laptop className="h-5 w-5" aria-hidden="true" />}
                 title="No trusted devices"
@@ -427,17 +443,22 @@ export function SettingsPage() {
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-fg">{dev.label}</span>
+                      <span className="text-sm font-medium text-fg">
+                        {dev.label ?? `Trusted Browser (${dev.id.slice(0, 8)})`}
+                      </span>
                       {dev.current && <Badge tone="ok">Current Device</Badge>}
                     </div>
                     <p className="text-xs font-mono text-fg-muted">
-                      Last used {formatTimestamp(dev.lastUsedAt, timezone)} • Expires{' '}
-                      {formatTimestamp(dev.expiresAt, timezone)}
+                      {dev.lastUsedAt
+                        ? `Last used ${formatTimestamp(dev.lastUsedAt, timezone)}`
+                        : `Trusted ${formatTimestamp(dev.createdAt, timezone)}`}{' '}
+                      • Expires {formatTimestamp(dev.expiresAt, timezone)}
                     </p>
                   </div>
                   <Button
                     variant="danger"
                     size="sm"
+                    loading={revokeDevice.isPending}
                     onClick={() => revokeDevice.mutate(dev.id)}
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -465,6 +486,66 @@ export function SettingsPage() {
         </Card>
       )}
 
+      {/* Organization & Cloud LLM Opt-In */}
+      {tab === 'org' && isAdmin && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-accent" aria-hidden="true" />
+                Organization &amp; LLM Privacy Policy
+              </CardTitle>
+              <CardDescription>
+                Local Ollama is the default privacy mode. Cloud LLM routing (Groq / NVIDIA NIM)
+                requires explicit tenant opt-in and always receives redacted telemetry only.
+              </CardDescription>
+            </div>
+            <Badge tone={allowCloudLlm ? 'warn' : 'accent'}>
+              {allowCloudLlm ? 'Cloud LLM Opt-In' : 'Local Ollama Default'}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {orgQuery.isError ? (
+              <ErrorState
+                message={
+                  orgQuery.error instanceof Error
+                    ? orgQuery.error.message
+                    : 'Failed to load organization settings.'
+                }
+                onRetry={() => void orgQuery.refetch()}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface-elevated p-4">
+                <div className="space-y-1 max-w-xl">
+                  <p className="text-sm font-medium text-fg">
+                    Allow redacted cloud LLM routing (<code className="font-mono">allowCloudLlm</code>)
+                  </p>
+                  <p className="text-xs text-fg-muted leading-relaxed">
+                    When disabled, investigations stay strictly on local Ollama models. When
+                    enabled, secrets and PII are deterministically redacted before any external
+                    Groq or NVIDIA NIM API call.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2.5 text-xs font-medium text-fg cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label="Allow redacted cloud LLM routing"
+                    checked={allowCloudLlm}
+                    disabled={updateOrg.isPending || orgQuery.isLoading}
+                    onChange={(e) =>
+                      updateOrg.mutate({ allowCloudLlm: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-accent cursor-pointer"
+                  />
+                  <span>{allowCloudLlm ? 'Enabled' : 'Disabled'}</span>
+                </label>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Users & Roles */}
       {tab === 'users' && isAdmin && (
         <Card>
@@ -478,7 +559,26 @@ export function SettingsPage() {
             </div>
           </CardHeader>
           <CardContent className="divide-y divide-border p-0">
-            {(usersQuery.data?.items ?? []).map((u) => (
+            {usersQuery.isError ? (
+              <div className="p-5">
+                <ErrorState
+                  message={
+                    usersQuery.error instanceof Error
+                      ? usersQuery.error.message
+                      : 'Failed to load users.'
+                  }
+                  onRetry={() => void usersQuery.refetch()}
+                />
+              </div>
+            ) : (usersQuery.data?.items ?? []).length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No users found"
+                  description="Invited organization members will appear here."
+                />
+              </div>
+            ) : (
+              (usersQuery.data?.items ?? []).map((u) => (
               <div
                 key={u.id}
                 className="px-5 py-4 flex flex-wrap items-center justify-between gap-3"
@@ -509,7 +609,8 @@ export function SettingsPage() {
                   <option value="admin">admin</option>
                 </Select>
               </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
       )}
@@ -530,7 +631,22 @@ export function SettingsPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
-            {(apiKeysQuery.data?.items ?? []).map((k) => (
+            {apiKeysQuery.isError ? (
+              <ErrorState
+                message={
+                  apiKeysQuery.error instanceof Error
+                    ? apiKeysQuery.error.message
+                    : 'Failed to load API keys.'
+                }
+                onRetry={() => void apiKeysQuery.refetch()}
+              />
+            ) : (apiKeysQuery.data?.items ?? []).length === 0 ? (
+              <EmptyState
+                title="No API keys created"
+                description="Create an ingestion API key to send alerts, deploys, or telemetry events."
+              />
+            ) : (
+              (apiKeysQuery.data?.items ?? []).map((k) => (
               <div
                 key={k.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated p-4"
@@ -554,7 +670,8 @@ export function SettingsPage() {
                   </Button>
                 )}
               </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
       )}
@@ -585,7 +702,11 @@ export function SettingsPage() {
             </label>
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-xs text-fg-muted font-mono">
-                Last updated by {killSwitchQuery.data?.updatedBy ?? 'system'}
+                {killSwitchQuery.isError
+                  ? 'Unable to refresh kill switch state'
+                  : killSwitchQuery.data?.updatedBy
+                    ? `Last updated by ${killSwitchQuery.data.updatedBy}`
+                    : 'Server state synchronized'}
               </p>
               <Button
                 variant={ksEnabled ? 'primary' : 'danger'}
@@ -654,7 +775,26 @@ export function SettingsPage() {
             </div>
           )}
           <CardContent className="divide-y divide-border p-0">
-            {(auditQuery.data?.items ?? []).map((entry) => (
+            {auditQuery.isError ? (
+              <div className="p-5">
+                <ErrorState
+                  message={
+                    auditQuery.error instanceof Error
+                      ? auditQuery.error.message
+                      : 'Failed to load audit logs.'
+                  }
+                  onRetry={() => void auditQuery.refetch()}
+                />
+              </div>
+            ) : (auditQuery.data?.items ?? []).length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No audit entries yet"
+                  description="Logins, MFA/TOTP actions, role changes, approvals, and kill-switch events will appear here."
+                />
+              </div>
+            ) : (
+              (auditQuery.data?.items ?? []).map((entry) => (
               <div
                 key={entry.id}
                 className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -682,7 +822,8 @@ export function SettingsPage() {
                   {formatTimestamp(entry.createdAt, timezone)}
                 </span>
               </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
       )}

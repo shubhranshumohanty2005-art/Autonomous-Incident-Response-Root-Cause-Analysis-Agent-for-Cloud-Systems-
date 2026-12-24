@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Activity,
   AlertTriangle,
   BookOpen,
   FileText,
@@ -56,14 +55,6 @@ export function CommandPalette() {
         keywords: 'alerts outage list search',
         icon: AlertTriangle,
         run: () => navigate('/incidents'),
-      },
-      {
-        id: 'nav-incident-mock',
-        label: 'Open Active Incident (inc-mock-001)',
-        group: 'Navigation',
-        keywords: 'checkout 5xx detail timeline hypotheses',
-        icon: Activity,
-        run: () => navigate('/incidents/inc-mock-001'),
       },
       {
         id: 'nav-topology',

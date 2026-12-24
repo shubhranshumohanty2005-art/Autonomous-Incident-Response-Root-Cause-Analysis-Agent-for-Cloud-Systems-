@@ -100,7 +100,7 @@ const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
 
 export function TopologyPage() {
   const [selectedIncidentId, setSelectedIncidentId] = useState<string>('');
-  const [selectedServiceId, setSelectedServiceId] = useState<string>('checkout');
+  const [selectedServiceId, setSelectedServiceId] = useState<string>('');
   const theme = useUiStore((s) => s.theme);
 
   const incidentsQuery = useIncidentsQuery({ limit: 20 });

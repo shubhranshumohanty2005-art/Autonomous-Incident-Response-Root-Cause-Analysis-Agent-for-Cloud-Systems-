@@ -6,6 +6,7 @@ import {
   Copy,
   Fingerprint,
   KeyRound,
+  Play,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
@@ -15,8 +16,11 @@ import type { Action, RiskLevel } from '@opspilot/shared';
 import {
   useActionsQuery,
   useApproveActionMutation,
+  useIncidentsQuery,
   useRejectActionMutation,
+  useServicesQuery,
 } from '@/api/queries';
+import { DryRunActionModal } from '@/components/actions/DryRunActionModal';
 import { formatCountdown } from '@/lib/format';
 import { hasRequiredRole, isSamePrincipal, requiredRoleForRisk } from '@/lib/severity';
 import { useAuthStore } from '@/stores/authStore';
@@ -51,8 +55,10 @@ export function ApprovalsPage() {
   const [totpCode, setTotpCode] = useState('');
   const [rejectTarget, setRejectTarget] = useState<Action | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [dryRunOpen, setDryRunOpen] = useState(false);
 
   const user = useAuthStore((s) => s.user);
+  const canDryRun = hasRequiredRole(user?.role, 'responder');
   const killSwitchActive = useUiStore((s) => s.killSwitchActive);
   const addToast = useUiStore((s) => s.addToast);
   const approveMutation = useApproveActionMutation();
@@ -62,6 +68,8 @@ export function ApprovalsPage() {
     status: (statusFilter || undefined) as Action['status'] | undefined,
     risk: riskFilter || undefined,
   });
+  const servicesQuery = useServicesQuery();
+  const incidentsQuery = useIncidentsQuery({ limit: 25 });
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -120,7 +128,17 @@ export function ApprovalsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!canDryRun}
+            title={!canDryRun ? 'Requires responder/operator role or higher' : undefined}
+            onClick={() => setDryRunOpen(true)}
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            Dry-Run Action
+          </Button>
           <Select
             aria-label="Filter by action status"
             value={statusFilter}
@@ -468,6 +486,16 @@ export function ApprovalsPage() {
           />
         </label>
       </Modal>
+
+      <DryRunActionModal
+        open={dryRunOpen}
+        onClose={() => setDryRunOpen(false)}
+        incidentOptions={(incidentsQuery.data?.items ?? []).map((i) => ({
+          id: i.id,
+          title: i.title,
+        }))}
+        services={servicesQuery.data?.items ?? []}
+      />
     </div>
   );
 }

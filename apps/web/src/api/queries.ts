@@ -3,10 +3,13 @@ import { apiClient } from './client';
 import type {
   ApiKey,
   ApproveActionPayload,
+  DryRunActionInput,
+  EvalRun,
   ListActionsParams,
   ListIncidentsParams,
   Postmortem,
   Role,
+  UpdateOrganizationPayload,
 } from './types';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -120,6 +123,31 @@ export function useActionsQuery(params: ListActionsParams = {}) {
   return useQuery({
     queryKey: queryKeys.actions(params),
     queryFn: () => apiClient.listActions(params),
+  });
+}
+
+export function useDryRunActionMutation() {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (input: DryRunActionInput) => apiClient.dryRunAction(input),
+    onSuccess: (res, variables) => {
+      void qc.invalidateQueries({ queryKey: ['actions'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.overview });
+      void qc.invalidateQueries({ queryKey: queryKeys.incidentDetail(variables.incidentId) });
+      addToast({
+        title: `Dry-run queued (${variables.type})`,
+        description: res.dryRunResult.summary,
+        tone: 'info',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Dry-run failed',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
   });
 }
 
@@ -258,6 +286,10 @@ export function useEvalRunsQuery() {
   return useQuery({
     queryKey: queryKeys.evalRuns,
     queryFn: () => apiClient.listEvalRuns(),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      return items.some((r) => r.status === 'queued' || r.status === 'running') ? 3_000 : false;
+    },
   });
 }
 
@@ -265,8 +297,12 @@ export function useTriggerEvalRunMutation() {
   const qc = useQueryClient();
   const addToast = useUiStore((s) => s.addToast);
   return useMutation({
-    mutationFn: (input: { label: string; mode: 'multi_agent' | 'single_agent'; ragEnabled: boolean }) =>
-      apiClient.triggerEvalRun(input),
+    mutationFn: (input: {
+      label: string;
+      provider?: EvalRun['config']['provider'];
+      mode: 'multi_agent' | 'single_agent';
+      ragEnabled: boolean;
+    }) => apiClient.triggerEvalRun(input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.evalRuns });
       addToast({ title: 'Evaluation run queued', tone: 'info' });
@@ -345,7 +381,15 @@ export function useRevokeApiKeyMutation() {
     mutationFn: (id: string) => apiClient.revokeApiKey(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.apiKeys });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
       addToast({ title: 'API key revoked', tone: 'info' });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Failed to revoke API key',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
     },
   });
 }
@@ -374,6 +418,13 @@ export function useRevokeTrustedDeviceMutation() {
       void qc.invalidateQueries({ queryKey: queryKeys.trustedDevices });
       addToast({ title: 'Trusted device revoked', tone: 'info' });
     },
+    onError: (err) => {
+      addToast({
+        title: 'Failed to revoke trusted device',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
   });
 }
 
@@ -384,6 +435,34 @@ export function useOrganizationQuery(enabled = true) {
     enabled,
     retry: false,
     staleTime: 60_000,
+  });
+}
+
+export function useUpdateOrganizationMutation() {
+  const qc = useQueryClient();
+  const setOrganization = useAuthStore((s) => s.setOrganization);
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (patch: UpdateOrganizationPayload) => apiClient.updateOrganization(patch),
+    onSuccess: (org) => {
+      setOrganization(org);
+      void qc.invalidateQueries({ queryKey: queryKeys.organization });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title: 'Organization settings saved',
+        description: org.allowCloudLlm
+          ? 'Cloud LLM opt-in is enabled for redacted prompts.'
+          : 'Local Ollama privacy default is active.',
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Failed to update organization settings',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
   });
 }
 

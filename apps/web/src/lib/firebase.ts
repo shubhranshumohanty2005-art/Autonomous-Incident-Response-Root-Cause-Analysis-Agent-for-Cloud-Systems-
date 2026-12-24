@@ -34,8 +34,10 @@ function formatFirebaseError(err: unknown, fallback: string): Error {
       return new Error('Invalid email or password.');
     case 'auth/popup-closed-by-user':
       return new Error('Google Sign-In popup was closed before completing.');
-    case 'auth/popup-blocked':
-      return new Error('Browser blocked the sign-in popup. Allow popups for localhost:5173 and retry.');
+    case 'auth/popup-blocked': {
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'this site';
+      return new Error(`Browser blocked the sign-in popup. Allow popups for ${origin} and retry.`);
+    }
     default:
       return err instanceof Error ? err : new Error(fallback);
   }

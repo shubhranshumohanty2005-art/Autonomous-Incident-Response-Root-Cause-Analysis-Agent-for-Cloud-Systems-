@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Eye, FileText, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import type { Postmortem } from '@opspilot/shared';
+import { apiClient } from '@/api/client';
 import { usePostmortemsQuery, useUpdatePostmortemMutation } from '@/api/queries';
 import { buildPostmortemMarkdown, downloadTextFile } from '@/lib/exportMarkdown';
 import { formatTimestamp } from '@/lib/format';
@@ -36,8 +37,9 @@ export function PostmortemsPage() {
   const [selectedId, setSelectedId] = useState<string>('');
   const [draft, setDraft] = useState<Postmortem | null>(null);
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
+  const [exporting, setExporting] = useState(false);
   const [newFollowUpTitle, setNewFollowUpTitle] = useState('');
-  const [newFollowUpOwner, setNewFollowUpOwner] = useState('orders-core');
+  const [newFollowUpOwner, setNewFollowUpOwner] = useState('');
 
   const list = pmQuery.data?.items ?? [];
   const active = list.find((p) => p.id === selectedId) ?? list[0] ?? null;
@@ -76,11 +78,22 @@ export function PostmortemsPage() {
     });
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!draft) return;
-    const md = buildPostmortemMarkdown(draft);
-    downloadTextFile(`${draft.id}.md`, md, 'text/markdown');
-    addToast({ title: `Exported ${draft.id}.md`, tone: 'info' });
+    setExporting(true);
+    try {
+      const md = await apiClient.exportPostmortem(draft.id);
+      downloadTextFile(`${draft.id}.md`, md, 'text/markdown');
+      addToast({ title: `Exported ${draft.id}.md`, tone: 'info' });
+    } catch (err) {
+      addToast({
+        title: 'Export failed',
+        description: err instanceof Error ? err.message : 'Unable to export postmortem Markdown.',
+        tone: 'error',
+      });
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleAddFollowUp = () => {
@@ -131,7 +144,12 @@ export function PostmortemsPage() {
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               Safe Preview
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleExport}>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={exporting}
+              onClick={() => void handleExport()}
+            >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export Markdown
             </Button>

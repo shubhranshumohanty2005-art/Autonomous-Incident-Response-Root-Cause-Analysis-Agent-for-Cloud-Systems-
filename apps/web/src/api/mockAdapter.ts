@@ -24,10 +24,13 @@ import {
   type AuditChainVerifyResponse,
   type AuditLog,
   type AuthSessionResponse,
+  type ChatHistoryResponse,
   type ChatMessage,
   type ChatSendResponse,
   type CreateApiKeyResponse,
   type CurrentUserResponse,
+  type DryRunActionInput,
+  type DryRunActionResponse,
   type EvalRun,
   type Incident,
   type IncidentDetailResponse,
@@ -41,12 +44,14 @@ import {
   type OverviewMetrics,
   type PaginatedResponse,
   type Postmortem,
+  type RiskLevel,
   type Role,
   type Service,
   type TopologyResponse,
   type TotpConfirmResponse,
   type TotpSetupResponse,
   type TrustedDevice,
+  type UpdateOrganizationPayload,
   type User,
   type VerifyOtpResponse,
 } from './types';
@@ -86,6 +91,14 @@ class MockStore {
     updatedAt: new Date().toISOString(),
     reason: 'Default operational state (mock)',
   };
+  organization: OrganizationSummary = {
+    id: 'org-default',
+    name: 'OpsPilot Demo Org',
+    slug: 'default',
+    allowCloudLlm: false,
+    killSwitchEnabled: false,
+    customRedactionPatterns: [],
+  };
   otpAttempts = new Map<string, number>();
   otpLockedUntil = new Map<string, number>();
   otpLastSentAt = new Map<string, number>();
@@ -107,6 +120,14 @@ class MockStore {
       updatedBy: 'system',
       updatedAt: new Date().toISOString(),
       reason: 'Default operational state (mock)',
+    };
+    this.organization = {
+      id: 'org-default',
+      name: 'OpsPilot Demo Org',
+      slug: 'default',
+      allowCloudLlm: false,
+      killSwitchEnabled: false,
+      customRedactionPatterns: [],
     };
     this.otpAttempts.clear();
     this.otpLockedUntil.clear();
@@ -383,6 +404,72 @@ export const mockAdapter = {
     return paginate(items, params.page ?? 1, params.limit ?? 20);
   },
 
+  async dryRunAction(input: DryRunActionInput, actorEmail: string): Promise<DryRunActionResponse> {
+    const risk: RiskLevel =
+      input.type === 'restart' ? 'low' : input.type === 'feature_flag' ? 'high' : 'medium';
+    const requiredRole: Role = risk === 'high' ? 'admin' : 'approver';
+    const now = new Date().toISOString();
+    const rollbackPlan =
+      input.type === 'restart'
+        ? `Verify health of ${input.params.service}; roll back deployment if error rate stays elevated.`
+        : input.type === 'rollback'
+          ? `Re-deploy previous SHA if rollback on ${input.params.service} does not restore latency/error SLOs.`
+          : input.type === 'scale'
+            ? `Restore replica count on ${input.params.service} to ${input.params.currentReplicas ?? 1}.`
+            : `Toggle feature flag ${input.params.flagKey} on ${input.params.service} back to ${String(!input.params.enabled)}.`;
+    const actionHash = `mocksha256_${input.type}_${input.params.service}_${Date.now().toString(16)}`;
+    const dryRunResult = {
+      summary: `[MOCK] Dry-run simulated ${input.type} on ${input.params.service}.`,
+      expectedEffect: `Simulated reversible ${input.type} action for incident ${input.incidentId}.`,
+      affectedServices: [input.params.service],
+      warnings: ['Mock simulation only — no runtime state changed.'],
+      reversible: true,
+      simulatedAt: now,
+    };
+    const action: Action = {
+      id: makeId('act-mock'),
+      orgId: mockStore.organization.id,
+      incidentId: input.incidentId,
+      type: input.type,
+      params: input.params,
+      risk,
+      currentVersion:
+        input.type === 'rollback'
+          ? input.params.currentSha ?? null
+          : input.type === 'scale'
+            ? String(input.params.currentReplicas ?? 1)
+            : null,
+      targetVersion:
+        input.type === 'rollback'
+          ? input.params.targetSha
+          : input.type === 'scale'
+            ? String(input.params.targetReplicas)
+            : input.type === 'feature_flag'
+              ? `${input.params.flagKey}=${String(input.params.enabled)}`
+              : null,
+      actionHash,
+      dryRunResult,
+      status: 'pending',
+      requestedBy: actorEmail,
+      approvedBy: null,
+      rejectionReason: null,
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      rollbackPlan,
+      evidenceIds: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    mockStore.actions.unshift(action);
+    return {
+      actionId: action.id,
+      dryRunResult,
+      risk,
+      rollbackPlan,
+      requiredRole,
+      actionHash,
+    };
+  },
+
   async approveAction(
     id: string,
     actorEmail: string,
@@ -544,6 +631,13 @@ export const mockAdapter = {
     };
   },
 
+  async getChatHistory(sessionId: string): Promise<ChatHistoryResponse> {
+    return {
+      sessionId,
+      messages: structuredClone(mockStore.chatMessages),
+    };
+  },
+
   async listPostmortems(): Promise<PaginatedResponse<Postmortem>> {
     return paginate(mockStore.postmortems, 1, 20);
   },
@@ -590,12 +684,17 @@ export const mockAdapter = {
     return paginate(mockStore.evalRuns, 1, 20);
   },
 
-  async triggerEvalRun(label: string, mode: 'multi_agent' | 'single_agent', ragEnabled: boolean): Promise<EvalRun> {
+  async triggerEvalRun(
+    label: string,
+    mode: 'multi_agent' | 'single_agent',
+    ragEnabled: boolean,
+    provider: EvalRun['config']['provider'] = 'recorded',
+  ): Promise<EvalRun> {
     const run: EvalRun = {
       id: makeId('eval-mock'),
       label: `[MOCK] ${label}`,
       config: {
-        provider: 'recorded',
+        provider,
         mode,
         ragEnabled,
         scenarioCount: 4,
@@ -751,11 +850,21 @@ export const mockAdapter = {
 
   async getOrganization(): Promise<OrganizationSummary> {
     return {
-      id: 'org-default',
-      name: 'OpsPilot Demo Org',
-      slug: 'default',
-      allowCloudLlm: false,
+      ...mockStore.organization,
       killSwitchEnabled: mockStore.killSwitch.enabled,
     };
+  },
+
+  async updateOrganization(patch: UpdateOrganizationPayload): Promise<OrganizationSummary> {
+    mockStore.organization = {
+      ...mockStore.organization,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.allowCloudLlm !== undefined ? { allowCloudLlm: patch.allowCloudLlm } : {}),
+      ...(patch.customRedactionPatterns !== undefined
+        ? { customRedactionPatterns: patch.customRedactionPatterns }
+        : {}),
+      killSwitchEnabled: mockStore.killSwitch.enabled,
+    };
+    return { ...mockStore.organization };
   },
 };
