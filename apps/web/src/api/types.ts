@@ -1,20 +1,24 @@
 import type {
   Action,
+  ActionType,
   AgentStep,
   ApiError,
   ApiKey,
   AuditLog,
   ChatMessage,
+  DryRunResult,
   EvalRun,
   Evidence,
   HealthStatus,
   Hypothesis,
-  Incident,
+  Incident as SharedIncident,
   IncidentStatus,
+  InvestigationVerdict,
   KnowledgeCitation,
   KnowledgeDoc,
   Organization,
   Postmortem,
+  ProposedActionType,
   RiskLevel,
   Role,
   Service,
@@ -22,23 +26,32 @@ import type {
   User,
 } from '@opspilot/shared';
 
+/** Incident extended with optional Step-0 verdict fields when returned by live APIs. */
+export type Incident = SharedIncident & {
+  verdict?: InvestigationVerdict;
+  proposedAction?: ProposedActionType | null;
+};
+
 export type {
   Action,
+  ActionType,
   AgentStep,
   ApiError,
   ApiKey,
   AuditLog,
   ChatMessage,
+  DryRunResult,
   EvalRun,
   Evidence,
   HealthStatus,
   Hypothesis,
-  Incident,
   IncidentStatus,
+  InvestigationVerdict,
   KnowledgeCitation,
   KnowledgeDoc,
   Organization,
   Postmortem,
+  ProposedActionType,
   RiskLevel,
   Role,
   Service,
@@ -135,8 +148,8 @@ export interface CurrentUserResponse {
 
 export interface KillSwitchState {
   enabled: boolean;
-  updatedBy: string;
-  updatedAt: string;
+  updatedBy: string | null;
+  updatedAt: string | null;
   reason: string;
 }
 
@@ -153,8 +166,9 @@ export interface CreateApiKeyResponse {
 
 export interface TrustedDevice {
   id: string;
-  label: string;
-  lastUsedAt: string;
+  label?: string;
+  createdAt?: string;
+  lastUsedAt?: string;
   expiresAt: string;
   current: boolean;
 }
@@ -189,6 +203,49 @@ export interface OrganizationSummary {
   slug: string;
   allowCloudLlm: boolean;
   killSwitchEnabled: boolean;
+  customRedactionPatterns?: string[];
+}
+
+export interface UpdateOrganizationPayload {
+  name?: string;
+  allowCloudLlm?: boolean;
+  customRedactionPatterns?: string[];
+}
+
+export type DryRunActionInput =
+  | {
+      incidentId: string;
+      type: 'restart';
+      params: { service: string; reason: string };
+    }
+  | {
+      incidentId: string;
+      type: 'rollback';
+      params: { service: string; targetSha: string; currentSha?: string };
+    }
+  | {
+      incidentId: string;
+      type: 'scale';
+      params: { service: string; targetReplicas: number; currentReplicas?: number };
+    }
+  | {
+      incidentId: string;
+      type: 'feature_flag';
+      params: { service: string; flagKey: string; enabled: boolean };
+    };
+
+export interface DryRunActionResponse {
+  actionId: string;
+  dryRunResult: DryRunResult;
+  risk: RiskLevel;
+  rollbackPlan: string;
+  requiredRole: Role;
+  actionHash?: string;
+}
+
+export interface ChatHistoryResponse {
+  sessionId: string;
+  messages: ChatMessage[];
 }
 
 export interface ChatSendResponse {

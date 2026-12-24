@@ -1,6 +1,5 @@
 import { env } from '@/lib/env';
 import { useAuthStore } from '@/stores/authStore';
-import { mockAdapter } from './mockAdapter';
 import {
   ApiClientError,
   type Action,
@@ -10,9 +9,12 @@ import {
   type AuditChainVerifyResponse,
   type AuditLog,
   type AuthSessionResponse,
+  type ChatHistoryResponse,
   type ChatSendResponse,
   type CreateApiKeyResponse,
   type CurrentUserResponse,
+  type DryRunActionInput,
+  type DryRunActionResponse,
   type EvalRun,
   type Incident,
   type IncidentDetailResponse,
@@ -32,9 +34,24 @@ import {
   type TotpConfirmResponse,
   type TotpSetupResponse,
   type TrustedDevice,
+  type UpdateOrganizationPayload,
   type User,
   type VerifyOtpResponse,
 } from './types';
+
+type MockAdapterModule = typeof import('./mockAdapter');
+let cachedMockAdapter: MockAdapterModule['mockAdapter'] | null = null;
+
+async function getMockAdapter(): Promise<MockAdapterModule['mockAdapter']> {
+  if (!env.useMocks) {
+    throw new Error('Mock adapter is disabled outside explicit dev/test mock mode.');
+  }
+  if (!cachedMockAdapter) {
+    const mod = await import('./mockAdapter');
+    cachedMockAdapter = mod.mockAdapter;
+  }
+  return cachedMockAdapter;
+}
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
@@ -89,7 +106,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const apiClient = {
   // Auth
   async createSession(idToken: string): Promise<AuthSessionResponse> {
-    if (env.useMocks) return mockAdapter.createSession(idToken);
+    if (env.useMocks) return (await getMockAdapter()).createSession(idToken);
     return request<AuthSessionResponse>('/auth/session', {
       method: 'POST',
       body: JSON.stringify({ idToken }),
@@ -101,7 +118,7 @@ export const apiClient = {
     code: string;
     trustDevice: boolean;
   }): Promise<VerifyOtpResponse> {
-    if (env.useMocks) return mockAdapter.verifyOtp(input);
+    if (env.useMocks) return (await getMockAdapter()).verifyOtp(input);
     return request<VerifyOtpResponse>('/auth/otp/verify', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -109,7 +126,7 @@ export const apiClient = {
   },
 
   async resendOtp(challengeId: string): Promise<{ sent: true; resendAfterSeconds: number }> {
-    if (env.useMocks) return mockAdapter.resendOtp(challengeId);
+    if (env.useMocks) return (await getMockAdapter()).resendOtp(challengeId);
     return request<{ sent: true; resendAfterSeconds: number }>('/auth/otp/resend', {
       method: 'POST',
       body: JSON.stringify({ challengeId }),
@@ -117,34 +134,34 @@ export const apiClient = {
   },
 
   async getCurrentUser(): Promise<CurrentUserResponse> {
-    if (env.useMocks) return mockAdapter.getCurrentUser();
+    if (env.useMocks) return (await getMockAdapter()).getCurrentUser();
     return request<CurrentUserResponse>('/auth/me');
   },
 
   async logout(): Promise<{ ok: true }> {
-    if (env.useMocks) return mockAdapter.logout();
+    if (env.useMocks) return (await getMockAdapter()).logout();
     return request<{ ok: true }>('/auth/logout', { method: 'POST' });
   },
 
   // Overview, Services, Topology
   async getOverview(): Promise<OverviewMetrics> {
-    if (env.useMocks) return mockAdapter.getOverview();
+    if (env.useMocks) return (await getMockAdapter()).getOverview();
     return request<OverviewMetrics>('/overview');
   },
 
   async listServices(): Promise<PaginatedResponse<Service>> {
-    if (env.useMocks) return mockAdapter.getServices();
+    if (env.useMocks) return (await getMockAdapter()).getServices();
     return request<PaginatedResponse<Service>>('/services');
   },
 
   async getTopology(incidentId?: string): Promise<TopologyResponse> {
-    if (env.useMocks) return mockAdapter.getTopology(incidentId);
+    if (env.useMocks) return (await getMockAdapter()).getTopology(incidentId);
     return request<TopologyResponse>(`/topology${buildQuery({ incidentId })}`);
   },
 
   // Incidents
   async listIncidents(params: ListIncidentsParams = {}): Promise<PaginatedResponse<Incident>> {
-    if (env.useMocks) return mockAdapter.listIncidents(params);
+    if (env.useMocks) return (await getMockAdapter()).listIncidents(params);
     return request<PaginatedResponse<Incident>>(
       `/incidents${buildQuery({
         page: params.page,
@@ -158,36 +175,41 @@ export const apiClient = {
   },
 
   async getIncidentDetail(id: string): Promise<IncidentDetailResponse> {
-    if (env.useMocks) return mockAdapter.getIncidentDetail(id);
+    if (env.useMocks) return (await getMockAdapter()).getIncidentDetail(id);
     return request<IncidentDetailResponse>(`/incidents/${encodeURIComponent(id)}`);
   },
 
   async getIncidentTimeline(id: string): Promise<IncidentTimelineEntry[]> {
-    if (env.useMocks) return mockAdapter.getIncidentTimeline(id);
+    if (env.useMocks) return (await getMockAdapter()).getIncidentTimeline(id);
     const res = await request<{ items: IncidentTimelineEntry[] }>(
       `/incidents/${encodeURIComponent(id)}/timeline`,
     );
     return res.items;
   },
 
-  async reinvestigateIncident(id: string): Promise<{ ok: true }> {
-    if (env.useMocks) return mockAdapter.reinvestigateIncident(id);
-    return request<{ ok: true }>(`/incidents/${encodeURIComponent(id)}/reinvestigate`, {
-      method: 'POST',
-    });
+  async reinvestigateIncident(id: string): Promise<{ ok: true } | { incident: Incident; jobId?: string }> {
+    if (env.useMocks) return (await getMockAdapter()).reinvestigateIncident(id);
+    return request<{ incident: Incident; jobId?: string }>(
+      `/incidents/${encodeURIComponent(id)}/reinvestigate`,
+      { method: 'POST' },
+    );
   },
 
   async resolveIncident(id: string, resolutionSummary: string): Promise<Incident> {
-    if (env.useMocks) return mockAdapter.resolveIncident(id, resolutionSummary);
-    return request<Incident>(`/incidents/${encodeURIComponent(id)}/resolve`, {
-      method: 'POST',
-      body: JSON.stringify({ resolutionSummary }),
-    });
+    if (env.useMocks) return (await getMockAdapter()).resolveIncident(id, resolutionSummary);
+    const res = await request<{ incident: Incident }>(
+      `/incidents/${encodeURIComponent(id)}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ resolutionSummary }),
+      },
+    );
+    return res.incident;
   },
 
   // Actions & Kill Switch
   async listActions(params: ListActionsParams = {}): Promise<PaginatedResponse<Action>> {
-    if (env.useMocks) return mockAdapter.listActions(params);
+    if (env.useMocks) return (await getMockAdapter()).listActions(params);
     return request<PaginatedResponse<Action>>(
       `/actions${buildQuery({
         page: params.page,
@@ -199,9 +221,18 @@ export const apiClient = {
     );
   },
 
+  async dryRunAction(input: DryRunActionInput): Promise<DryRunActionResponse> {
+    const email = useAuthStore.getState().user?.email ?? 'operator@opspilot.local';
+    if (env.useMocks) return (await getMockAdapter()).dryRunAction(input, email);
+    return request<DryRunActionResponse>('/actions/dry-run', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
   async approveAction(id: string, payload?: ApproveActionPayload): Promise<Action> {
     const email = useAuthStore.getState().user?.email ?? 'approver@opspilot.local';
-    if (env.useMocks) return mockAdapter.approveAction(id, email, payload);
+    if (env.useMocks) return (await getMockAdapter()).approveAction(id, email, payload);
     const res = await request<{ action: Action }>(`/actions/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
       body: JSON.stringify(payload ?? {}),
@@ -211,7 +242,7 @@ export const apiClient = {
 
   async rejectAction(id: string, reason: string): Promise<Action> {
     const email = useAuthStore.getState().user?.email ?? 'operator@opspilot.local';
-    if (env.useMocks) return mockAdapter.rejectAction(id, reason, email);
+    if (env.useMocks) return (await getMockAdapter()).rejectAction(id, reason, email);
     const res = await request<{ action: Action }>(`/actions/${encodeURIComponent(id)}/reject`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
@@ -220,19 +251,19 @@ export const apiClient = {
   },
 
   async getKillSwitchState(): Promise<KillSwitchState> {
-    if (env.useMocks) return mockAdapter.getKillSwitchState();
+    if (env.useMocks) return (await getMockAdapter()).getKillSwitchState();
     const overview = await this.getOverview();
     return {
       enabled: overview.killSwitchActive,
-      updatedBy: 'server',
-      updatedAt: new Date().toISOString(),
-      reason: overview.killSwitchActive ? 'Active on backend' : 'Operational',
+      updatedBy: null,
+      updatedAt: null,
+      reason: overview.killSwitchActive ? 'Active on server' : '',
     };
   },
 
   async toggleKillSwitch(enabled: boolean, reason: string): Promise<KillSwitchState> {
     const email = useAuthStore.getState().user?.email ?? 'admin@opspilot.local';
-    if (env.useMocks) return mockAdapter.toggleKillSwitch(enabled, reason, email);
+    if (env.useMocks) return (await getMockAdapter()).toggleKillSwitch(enabled, reason, email);
     return request<KillSwitchState>('/actions/kill-switch', {
       method: 'POST',
       body: JSON.stringify({ enabled, reason }),
@@ -240,13 +271,18 @@ export const apiClient = {
   },
 
   // Chat
+  async getChatHistory(sessionId: string): Promise<ChatHistoryResponse> {
+    if (env.useMocks) return (await getMockAdapter()).getChatHistory(sessionId);
+    return request<ChatHistoryResponse>(`/chat/${encodeURIComponent(sessionId)}`);
+  },
+
   async sendChat(input: {
     sessionId?: string;
     incidentId?: string | null;
     message: string;
     timezone: string;
   }): Promise<ChatSendResponse> {
-    if (env.useMocks) return mockAdapter.sendChat(input);
+    if (env.useMocks) return (await getMockAdapter()).sendChat(input);
     return request<ChatSendResponse>('/chat', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -255,26 +291,39 @@ export const apiClient = {
 
   // Postmortems
   async listPostmortems(): Promise<PaginatedResponse<Postmortem>> {
-    if (env.useMocks) return mockAdapter.listPostmortems();
+    if (env.useMocks) return (await getMockAdapter()).listPostmortems();
     return request<PaginatedResponse<Postmortem>>('/postmortems');
   },
 
   async updatePostmortem(id: string, patch: Partial<Postmortem>): Promise<Postmortem> {
-    if (env.useMocks) return mockAdapter.updatePostmortem(id, patch);
+    if (env.useMocks) return (await getMockAdapter()).updatePostmortem(id, patch);
     return request<Postmortem>(`/postmortems/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
 
+  async exportPostmortem(id: string): Promise<string> {
+    if (env.useMocks) {
+      const pms = await (await getMockAdapter()).listPostmortems();
+      const found = pms.items.find((p) => p.id === id);
+      if (!found) throw new Error('Postmortem not found');
+      const { buildPostmortemMarkdown } = await import('@/lib/exportMarkdown');
+      return buildPostmortemMarkdown(found);
+    }
+    return request<string>(`/postmortems/${encodeURIComponent(id)}/export`, {
+      headers: { Accept: 'text/markdown' },
+    });
+  },
+
   // Knowledge
   async listKnowledge(): Promise<PaginatedResponse<KnowledgeDoc>> {
-    if (env.useMocks) return mockAdapter.listKnowledge();
+    if (env.useMocks) return (await getMockAdapter()).listKnowledge();
     return request<PaginatedResponse<KnowledgeDoc>>('/knowledge');
   },
 
   async searchKnowledge(query: string, service?: string): Promise<KnowledgeSearchResponse> {
-    if (env.useMocks) return mockAdapter.searchKnowledge(query, service);
+    if (env.useMocks) return (await getMockAdapter()).searchKnowledge(query, service);
     return request<KnowledgeSearchResponse>('/knowledge/search', {
       method: 'POST',
       body: JSON.stringify({ query, service, topK: 6 }),
@@ -283,48 +332,59 @@ export const apiClient = {
 
   // Eval
   async listEvalRuns(): Promise<PaginatedResponse<EvalRun>> {
-    if (env.useMocks) return mockAdapter.listEvalRuns();
+    if (env.useMocks) return (await getMockAdapter()).listEvalRuns();
     return request<PaginatedResponse<EvalRun>>('/eval/runs');
   },
 
   async triggerEvalRun(input: {
     label: string;
+    provider?: EvalRun['config']['provider'];
     mode: 'multi_agent' | 'single_agent';
     ragEnabled: boolean;
   }): Promise<EvalRun> {
-    if (env.useMocks) return mockAdapter.triggerEvalRun(input.label, input.mode, input.ragEnabled);
-    return request<EvalRun>('/eval/runs', {
+    const provider = input.provider ?? 'recorded';
+    if (env.useMocks) {
+      return (await getMockAdapter()).triggerEvalRun(
+        input.label,
+        input.mode,
+        input.ragEnabled,
+        provider,
+      );
+    }
+    const res = await request<{ run: EvalRun }>('/eval/runs', {
       method: 'POST',
       body: JSON.stringify({
         label: input.label,
-        provider: 'recorded',
+        provider,
         mode: input.mode,
         ragEnabled: input.ragEnabled,
       }),
     });
+    return res.run;
   },
 
   // Admin: Users, API Keys, Audit, Trusted Devices
   async listUsers(): Promise<PaginatedResponse<User>> {
-    if (env.useMocks) return mockAdapter.listUsers();
+    if (env.useMocks) return (await getMockAdapter()).listUsers();
     return request<PaginatedResponse<User>>('/users');
   },
 
   async updateUserRole(userId: string, role: Role): Promise<User> {
-    if (env.useMocks) return mockAdapter.updateUserRole(userId, role);
-    return request<User>(`/users/${encodeURIComponent(userId)}/role`, {
+    if (env.useMocks) return (await getMockAdapter()).updateUserRole(userId, role);
+    const res = await request<{ user: User }>(`/users/${encodeURIComponent(userId)}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
     });
+    return res.user;
   },
 
   async listApiKeys(): Promise<PaginatedResponse<ApiKey>> {
-    if (env.useMocks) return mockAdapter.listApiKeys();
+    if (env.useMocks) return (await getMockAdapter()).listApiKeys();
     return request<PaginatedResponse<ApiKey>>('/api-keys');
   },
 
   async createApiKey(name: string, scopes: ApiKey['scopes']): Promise<CreateApiKeyResponse> {
-    if (env.useMocks) return mockAdapter.createApiKey(name, scopes);
+    if (env.useMocks) return (await getMockAdapter()).createApiKey(name, scopes);
     return request<CreateApiKeyResponse>('/api-keys', {
       method: 'POST',
       body: JSON.stringify({ name, scopes }),
@@ -332,25 +392,26 @@ export const apiClient = {
   },
 
   async revokeApiKey(id: string): Promise<ApiKey> {
-    if (env.useMocks) return mockAdapter.revokeApiKey(id);
-    return request<ApiKey>(`/api-keys/${encodeURIComponent(id)}`, {
+    if (env.useMocks) return (await getMockAdapter()).revokeApiKey(id);
+    const res = await request<{ apiKey: ApiKey }>(`/api-keys/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+    return res.apiKey;
   },
 
   async listAuditLogs(): Promise<PaginatedResponse<AuditLog>> {
-    if (env.useMocks) return mockAdapter.listAuditLogs();
+    if (env.useMocks) return (await getMockAdapter()).listAuditLogs();
     return request<PaginatedResponse<AuditLog>>('/audit');
   },
 
   async listTrustedDevices(): Promise<TrustedDevice[]> {
-    if (env.useMocks) return mockAdapter.listTrustedDevices();
+    if (env.useMocks) return (await getMockAdapter()).listTrustedDevices();
     const res = await request<{ items: TrustedDevice[] }>('/auth/trusted-devices');
     return res.items;
   },
 
   async revokeTrustedDevice(id: string): Promise<TrustedDevice[]> {
-    if (env.useMocks) return mockAdapter.revokeTrustedDevice(id);
+    if (env.useMocks) return (await getMockAdapter()).revokeTrustedDevice(id);
     const res = await request<{ items: TrustedDevice[] }>(
       `/auth/trusted-devices/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
@@ -360,12 +421,12 @@ export const apiClient = {
 
   // TOTP Authenticator & Recovery Codes
   async setupTotp(): Promise<TotpSetupResponse> {
-    if (env.useMocks) return mockAdapter.setupTotp();
+    if (env.useMocks) return (await getMockAdapter()).setupTotp();
     return request<TotpSetupResponse>('/auth/totp/setup', { method: 'POST' });
   },
 
   async confirmTotp(code: string): Promise<TotpConfirmResponse> {
-    if (env.useMocks) return mockAdapter.confirmTotp(code);
+    if (env.useMocks) return (await getMockAdapter()).confirmTotp(code);
     return request<TotpConfirmResponse>('/auth/totp/confirm', {
       method: 'POST',
       body: JSON.stringify({ code }),
@@ -373,7 +434,7 @@ export const apiClient = {
   },
 
   async verifyTotp(code: string): Promise<{ valid: boolean }> {
-    if (env.useMocks) return mockAdapter.verifyTotp(code);
+    if (env.useMocks) return (await getMockAdapter()).verifyTotp(code);
     return request<{ valid: boolean }>('/auth/totp/verify', {
       method: 'POST',
       body: JSON.stringify({ code }),
@@ -381,21 +442,29 @@ export const apiClient = {
   },
 
   async verifyTotpRecovery(code: string): Promise<{ valid: boolean }> {
-    if (env.useMocks) return { valid: code.trim().length > 0 };
+    if (env.useMocks) return { valid: code.trim().length >= 8 };
     return request<{ valid: boolean }>('/auth/totp/recovery', {
       method: 'POST',
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ recoveryCode: code }),
     });
   },
 
   // Audit Chain Verification & Org Context
   async verifyAuditChain(): Promise<AuditChainVerifyResponse> {
-    if (env.useMocks) return mockAdapter.verifyAuditChain();
+    if (env.useMocks) return (await getMockAdapter()).verifyAuditChain();
     return request<AuditChainVerifyResponse>('/audit/verify');
   },
 
   async getOrganization(): Promise<OrganizationSummary> {
-    if (env.useMocks) return mockAdapter.getOrganization();
-    return request<OrganizationSummary>('/org');
+    if (env.useMocks) return (await getMockAdapter()).getOrganization();
+    return request<OrganizationSummary>('/orgs/current');
+  },
+
+  async updateOrganization(patch: UpdateOrganizationPayload): Promise<OrganizationSummary> {
+    if (env.useMocks) return (await getMockAdapter()).updateOrganization(patch);
+    return request<OrganizationSummary>('/orgs/current', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
   },
 };

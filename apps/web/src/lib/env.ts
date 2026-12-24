@@ -17,9 +17,18 @@ function readBool(value: string | undefined, fallback: boolean): boolean {
 }
 
 export function getEnv(): AppEnv {
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:4010/api/v1';
-  const wsUrl = import.meta.env.VITE_WS_URL?.trim() || 'http://localhost:4010';
-  const useMocks = readBool(import.meta.env.VITE_USE_MOCKS, false);
+  const isProdBuild = Boolean(import.meta.env.PROD) && import.meta.env.MODE !== 'test';
+  const defaultApiBase = isProdBuild ? '/api/v1' : 'http://localhost:4010/api/v1';
+  const defaultWsUrl = isProdBuild
+    ? typeof window !== 'undefined'
+      ? window.location.origin
+      : ''
+    : 'http://localhost:4010';
+
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || defaultApiBase;
+  const wsUrl = import.meta.env.VITE_WS_URL?.trim() || defaultWsUrl;
+  // Mocks are strictly forbidden in production builds even if VITE_USE_MOCKS is accidentally set.
+  const useMocks = !isProdBuild && readBool(import.meta.env.VITE_USE_MOCKS, false);
 
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim() ?? '';
   const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() ?? '';
