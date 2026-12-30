@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   BookOpen,
+  Cpu,
   FileText,
   FlaskConical,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import { cn } from '@/lib/cn';
 
@@ -32,6 +34,7 @@ export function CommandPalette() {
   const setOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const theme = useUiStore((s) => s.theme);
+  const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -104,6 +107,18 @@ export function CommandPalette() {
         icon: FlaskConical,
         run: () => navigate('/evaluation'),
       },
+      ...(user?.role === 'admin'
+        ? [
+            {
+              id: 'nav-models',
+              label: 'Go to Model Health',
+              group: 'Navigation' as const,
+              keywords: 'llm failover probes overrides groq nvidia ollama',
+              icon: Cpu,
+              run: () => navigate('/models'),
+            },
+          ]
+        : []),
       {
         id: 'nav-settings',
         label: 'Go to Settings',
@@ -121,7 +136,7 @@ export function CommandPalette() {
         run: () => toggleTheme(),
       },
     ],
-    [navigate, theme, toggleTheme],
+    [navigate, theme, toggleTheme, user?.role],
   );
 
   const filtered = useMemo(() => {

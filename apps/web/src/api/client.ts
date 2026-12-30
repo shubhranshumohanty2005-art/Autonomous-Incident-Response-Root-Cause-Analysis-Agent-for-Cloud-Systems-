@@ -11,6 +11,7 @@ import {
   type AuthSessionResponse,
   type ChatHistoryResponse,
   type ChatSendResponse,
+  type ConfirmFeedbackKnowledgeResponse,
   type CreateApiKeyResponse,
   type CurrentUserResponse,
   type DryRunActionInput,
@@ -24,12 +25,19 @@ import {
   type KnowledgeSearchResponse,
   type ListActionsParams,
   type ListIncidentsParams,
+  type ModelHealthResponse,
+  type ModelOverrideRequest,
+  type ModelTestRequest,
+  type ModelTestResponse,
   type OrganizationSummary,
   type OverviewMetrics,
   type PaginatedResponse,
   type Postmortem,
   type Role,
+  type RootCauseFeedback,
+  type RootCauseFeedbackListResponse,
   type Service,
+  type SubmitRootCauseFeedbackRequest,
   type TopologyResponse,
   type TotpConfirmResponse,
   type TotpSetupResponse,
@@ -467,5 +475,79 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+  },
+
+  // Admin: Model Health, Probes, Failover Switches & Manual Overrides
+  async getModelHealth(): Promise<ModelHealthResponse> {
+    if (env.useMocks) return (await getMockAdapter()).getModelHealth();
+    return request<ModelHealthResponse>('/models/health');
+  },
+
+  async testModel(input: ModelTestRequest): Promise<ModelTestResponse> {
+    if (env.useMocks) return (await getMockAdapter()).testModel(input);
+    return request<ModelTestResponse>('/models/test', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  async overrideModel(input: ModelOverrideRequest): Promise<ModelHealthResponse> {
+    const actorEmail = useAuthStore.getState().user?.email ?? 'admin@opspilot.local';
+    if (env.useMocks) return (await getMockAdapter()).overrideModel(input, actorEmail);
+    return request<ModelHealthResponse>('/models/override', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  async syncModelCatalog(): Promise<ModelHealthResponse> {
+    if (env.useMocks) return (await getMockAdapter()).syncModelCatalog();
+    return request<ModelHealthResponse>('/models/sync', {
+      method: 'POST',
+    });
+  },
+
+  // Root-Cause Feedback & Knowledge Confirmation
+  async listIncidentFeedback(incidentId: string): Promise<RootCauseFeedbackListResponse> {
+    if (env.useMocks) return (await getMockAdapter()).listIncidentFeedback(incidentId);
+    return request<RootCauseFeedbackListResponse>(
+      `/incidents/${encodeURIComponent(incidentId)}/feedback`,
+    );
+  },
+
+  async submitIncidentFeedback(
+    incidentId: string,
+    input: SubmitRootCauseFeedbackRequest,
+  ): Promise<RootCauseFeedback> {
+    const actorEmail = useAuthStore.getState().user?.email ?? 'responder@opspilot.local';
+    if (env.useMocks) {
+      return (await getMockAdapter()).submitIncidentFeedback(incidentId, input, actorEmail);
+    }
+    const res = await request<RootCauseFeedback | { feedback: RootCauseFeedback }>(
+      `/incidents/${encodeURIComponent(incidentId)}/feedback`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+    return 'feedback' in res ? res.feedback : res;
+  },
+
+  async confirmFeedbackKnowledge(
+    incidentId: string,
+    feedbackId: string,
+  ): Promise<ConfirmFeedbackKnowledgeResponse> {
+    const actorEmail = useAuthStore.getState().user?.email ?? 'approver@opspilot.local';
+    if (env.useMocks) {
+      return (await getMockAdapter()).confirmFeedbackKnowledge(
+        incidentId,
+        feedbackId,
+        actorEmail,
+      );
+    }
+    return request<ConfirmFeedbackKnowledgeResponse>(
+      `/incidents/${encodeURIComponent(incidentId)}/feedback/${encodeURIComponent(feedbackId)}/confirm-knowledge`,
+      { method: 'POST' },
+    );
   },
 };

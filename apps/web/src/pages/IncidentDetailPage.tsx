@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookCheck,
   Bot,
   CheckCircle2,
   Clock,
@@ -13,11 +14,13 @@ import {
   Fingerprint,
   GitCompare,
   KeyRound,
+  MessageSquarePlus,
   Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  XCircle,
 } from 'lucide-react';
 import {
   Bar,
@@ -30,14 +33,18 @@ import {
   YAxis,
 } from 'recharts';
 import type { Action, AgentName } from '@opspilot/shared';
+import type { FeedbackVerdict } from '@/api/types';
 import {
   useApproveActionMutation,
+  useConfirmFeedbackKnowledgeMutation,
   useIncidentDetailQuery,
+  useIncidentFeedbackQuery,
   useIncidentTimelineQuery,
   useReinvestigateMutation,
   useRejectActionMutation,
   useResolveIncidentMutation,
   useServicesQuery,
+  useSubmitIncidentFeedbackMutation,
 } from '@/api/queries';
 import { DryRunActionModal } from '@/components/actions/DryRunActionModal';
 import { formatCountdown, formatDurationMs, formatPercent, formatTimestamp } from '@/lib/format';
@@ -120,15 +127,21 @@ export function IncidentDetailPage() {
 
   const detailQuery = useIncidentDetailQuery(id);
   const timelineQuery = useIncidentTimelineQuery(id);
+  const feedbackQuery = useIncidentFeedbackQuery(id);
   const servicesQuery = useServicesQuery();
   const reinvestigate = useReinvestigateMutation(id);
   const resolveMutation = useResolveIncidentMutation(id);
+  const submitFeedback = useSubmitIncidentFeedbackMutation(id);
+  const confirmFeedbackKnowledge = useConfirmFeedbackKnowledgeMutation(id);
   const approveAction = useApproveActionMutation();
   const rejectAction = useRejectActionMutation();
 
   const [dryRunOpen, setDryRunOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
   const [resolutionText, setResolutionText] = useState('');
+  const [feedbackVerdict, setFeedbackVerdict] = useState<FeedbackVerdict>('correct');
+  const [actualRootCause, setActualRootCause] = useState('');
+  const [feedbackNotes, setFeedbackNotes] = useState('');
   const [approveTarget, setApproveTarget] = useState<Action | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
@@ -183,7 +196,9 @@ export function IncidentDetailPage() {
 
   const { incident, evidence, hypotheses, agentSteps, actions, postmortemId } = detail;
   const timeline = timelineQuery.data ?? [];
+  const feedbackItems = feedbackQuery.data?.items ?? [];
   const canOperate = hasRequiredRole(user?.role, 'responder');
+  const canApproveKnowledge = hasRequiredRole(user?.role, 'approver');
   const isNoIncident = incident.verdict === 'no_incident';
   const isInconclusive =
     !isNoIncident &&
@@ -413,30 +428,50 @@ export function IncidentDetailPage() {
                     </div>
                   );
                 }
+                const isFailed = step.status === 'failed' || step.status === 'timed_out';
+                const isFallback =
+                  step.provider.toLowerCase() === 'local' ||
+                  step.model.toLowerCase().includes('fallback') ||
+                  step.outputSummary.toLowerCase().includes('fallback');
+                const laneClass = isFailed
+                  ? 'border-danger-border bg-danger-bg/25'
+                  : isFallback
+                    ? 'border-warn-border bg-warn-bg/25'
+                    : 'border-border bg-surface-elevated';
+
                 return (
                   <div
                     key={step.id}
                     data-agent-lane={step.agent}
-                    className="rounded-lg border border-border bg-surface-elevated p-3.5 space-y-2 flex flex-col justify-between"
+                    data-lane-failed={isFailed ? 'true' : undefined}
+                    data-lane-fallback={isFallback ? 'true' : undefined}
+                    className={`rounded-lg border p-3.5 space-y-2 flex flex-col justify-between ${laneClass}`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-semibold uppercase text-fg">
                           {step.agent}
                         </span>
-                        <Badge
-                          tone={
-                            step.status === 'succeeded'
-                              ? 'ok'
-                              : step.status === 'failed' || step.status === 'timed_out'
-                                ? 'danger'
-                                : step.status === 'running'
-                                  ? 'accent'
-                                  : 'neutral'
-                          }
-                        >
-                          {step.status}
-                        </Badge>
+                        <div className="flex items-center gap-1">
+                          {isFallback && !isFailed && (
+                            <Badge tone="warn" className="text-[10px] font-mono uppercase">
+                              Fallback
+                            </Badge>
+                          )}
+                          <Badge
+                            tone={
+                              step.status === 'succeeded'
+                                ? 'ok'
+                                : isFailed
+                                  ? 'danger'
+                                  : step.status === 'running'
+                                    ? 'accent'
+                                    : 'neutral'
+                            }
+                          >
+                            {step.status}
+                          </Badge>
+                        </div>
                       </div>
                       <div className="flex items-center justify-between gap-1.5">
                         <p className="text-[11px] font-mono text-fg-muted truncate">
@@ -648,6 +683,265 @@ export function IncidentDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Root-Cause Feedback & Human-Confirmed Knowledge Panel */}
+      <Card id="root-cause-feedback">
+        <CardHeader>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquarePlus className="h-4 w-4 text-accent" aria-hidden="true" />
+              Root-Cause Feedback &amp; Knowledge Confirmation
+            </CardTitle>
+            <CardDescription>
+              Verify whether the AI root-cause diagnosis was accurate and record verified lessons
+            </CardDescription>
+          </div>
+          <Badge tone="accent">Human-in-the-loop KB</Badge>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div
+            role="note"
+            className="rounded-lg border border-warn-border bg-warn-bg/60 px-3.5 py-2.5 text-xs text-warn flex items-start gap-2"
+          >
+            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Feedback is added to the knowledge base only after human confirmation. Evaluation
+              splits are never auto-tuned.
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+            {/* Existing feedback list */}
+            <div className="lg:col-span-3 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                Submitted Feedback ({feedbackItems.length})
+              </h3>
+
+              {feedbackQuery.isLoading ? (
+                <p className="text-xs text-fg-muted">Loading feedback entries…</p>
+              ) : feedbackQuery.isError ? (
+                <ErrorState
+                  message={
+                    feedbackQuery.error instanceof Error
+                      ? feedbackQuery.error.message
+                      : 'Failed to load root-cause feedback.'
+                  }
+                  onRetry={() => void feedbackQuery.refetch()}
+                />
+              ) : feedbackItems.length === 0 ? (
+                <EmptyState
+                  title="No root-cause feedback yet"
+                  description="Responders can mark this diagnosis Correct or Wrong and provide the verified actual root cause."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {feedbackItems.map((item) => (
+                    <div
+                      key={item.id}
+                      data-feedback-id={item.id}
+                      className="rounded-lg border border-border-strong bg-surface-elevated p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Badge
+                            tone={item.verdict === 'correct' ? 'ok' : 'danger'}
+                            aria-label={`Verdict: ${item.verdict === 'correct' ? 'Correct' : 'Wrong'}`}
+                          >
+                            {item.verdict === 'correct' ? (
+                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <XCircle className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            {item.verdict === 'correct' ? 'Correct' : 'Wrong'}
+                          </Badge>
+
+                          <Badge
+                            tone={item.confirmedForKnowledge ? 'ok' : 'warn'}
+                            aria-label={
+                              item.confirmedForKnowledge
+                                ? 'Confirmed in Knowledge Base'
+                                : 'Awaiting human confirmation'
+                            }
+                          >
+                            {item.confirmedForKnowledge ? (
+                              <BookCheck className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            {item.confirmedForKnowledge
+                              ? 'Confirmed in Knowledge Base'
+                              : 'Awaiting human confirmation'}
+                          </Badge>
+                        </div>
+
+                        <span className="font-mono text-[11px] text-fg-muted">
+                          {item.submittedBy} • {formatTimestamp(item.createdAt, timezone)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="rounded-md border border-border bg-surface-sunken p-2.5 space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                            Predicted Root Cause
+                          </p>
+                          <p className="text-fg-secondary">
+                            {item.predictedRootCause ?? incident.rootCause ?? 'None recorded'}
+                          </p>
+                        </div>
+                        <div className="rounded-md border border-border bg-surface-sunken p-2.5 space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                            Actual Root Cause
+                          </p>
+                          <p className="text-fg font-medium">{item.actualRootCause}</p>
+                        </div>
+                      </div>
+
+                      {item.notes && (
+                        <p className="text-xs text-fg-secondary border-l-2 border-border-strong pl-2.5">
+                          {item.notes}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+                        {item.confirmedForKnowledge ? (
+                          <p className="text-[11px] font-mono text-ok">
+                            Confirmed by {item.confirmedBy ?? 'approver'}
+                            {item.confirmedAt
+                              ? ` at ${formatTimestamp(item.confirmedAt, timezone)}`
+                              : ''}
+                            {item.knowledgeDocId ? ` • KB Doc ${item.knowledgeDocId}` : ''}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-fg-muted">
+                            Not yet indexed in Knowledge Base.
+                          </p>
+                        )}
+
+                        {canApproveKnowledge && !item.confirmedForKnowledge && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={confirmFeedbackKnowledge.isPending}
+                            onClick={() => confirmFeedbackKnowledge.mutate(item.id)}
+                          >
+                            <BookCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                            Confirm &amp; Add to Knowledge Base
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Submit feedback form */}
+            <div className="lg:col-span-2 rounded-lg border border-border bg-surface-elevated p-4 space-y-4 h-fit">
+              <div>
+                <h3 className="text-sm font-semibold text-fg">Submit Diagnosis Feedback</h3>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Available to responders, operators, approvers, and admins.
+                </p>
+              </div>
+
+              {!canOperate ? (
+                <div className="rounded-md border border-border bg-surface-sunken p-3 text-xs text-fg-secondary">
+                  Read-only role (<span className="font-mono">{user?.role ?? 'viewer'}</span>).
+                  Responder role or higher is required to submit root-cause feedback.
+                </div>
+              ) : (
+                <form
+                  className="space-y-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (actualRootCause.trim().length < 2) return;
+                    submitFeedback.mutate(
+                      {
+                        verdict: feedbackVerdict,
+                        actualRootCause: actualRootCause.trim(),
+                        notes: feedbackNotes.trim(),
+                      },
+                      {
+                        onSuccess: () => {
+                          setActualRootCause('');
+                          setFeedbackNotes('');
+                        },
+                      },
+                    );
+                  }}
+                >
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-medium text-fg-secondary block">
+                      Diagnosis Verdict
+                    </span>
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Diagnosis verdict">
+                      <Button
+                        type="button"
+                        variant={feedbackVerdict === 'correct' ? 'primary' : 'secondary'}
+                        size="sm"
+                        aria-pressed={feedbackVerdict === 'correct'}
+                        onClick={() => setFeedbackVerdict('correct')}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Correct
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={feedbackVerdict === 'wrong' ? 'danger' : 'secondary'}
+                        size="sm"
+                        aria-pressed={feedbackVerdict === 'wrong'}
+                        onClick={() => setFeedbackVerdict('wrong')}
+                      >
+                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        Wrong
+                      </Button>
+                    </div>
+                  </div>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-fg-secondary">
+                      Actual root cause
+                    </span>
+                    <Input
+                      aria-label="Actual root cause"
+                      required
+                      minLength={2}
+                      maxLength={500}
+                      value={actualRootCause}
+                      onChange={(e) => setActualRootCause(e.target.value)}
+                      placeholder="Describe the verified actual root cause..."
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-fg-secondary">
+                      Notes <span className="text-fg-muted">(optional)</span>
+                    </span>
+                    <Textarea
+                      aria-label="Feedback notes"
+                      maxLength={2000}
+                      value={feedbackNotes}
+                      onChange={(e) => setFeedbackNotes(e.target.value)}
+                      placeholder="Verification steps, missed signals, or runbook context..."
+                    />
+                  </label>
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    className="w-full"
+                    loading={submitFeedback.isPending}
+                    disabled={actualRootCause.trim().length < 2}
+                  >
+                    Submit Feedback
+                  </Button>
+                </form>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Remediation Action Cards */}
       <Card>

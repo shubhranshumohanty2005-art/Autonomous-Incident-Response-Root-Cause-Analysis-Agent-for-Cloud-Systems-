@@ -19,6 +19,7 @@ import { ChatPage } from '@/pages/ChatPage';
 import { PostmortemsPage } from '@/pages/PostmortemsPage';
 import { KnowledgePage } from '@/pages/KnowledgePage';
 import { EvaluationPage } from '@/pages/EvaluationPage';
+import { ModelHealthPage } from '@/pages/ModelHealthPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
@@ -108,6 +109,14 @@ export function AppRoutes() {
         <Route path="/postmortems" element={<PostmortemsPage />} />
         <Route path="/knowledge" element={<KnowledgePage />} />
         <Route path="/evaluation" element={<EvaluationPage />} />
+        <Route
+          path="/models"
+          element={
+            <RoleGuard requiredRole="admin">
+              <ModelHealthPage />
+            </RoleGuard>
+          }
+        />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

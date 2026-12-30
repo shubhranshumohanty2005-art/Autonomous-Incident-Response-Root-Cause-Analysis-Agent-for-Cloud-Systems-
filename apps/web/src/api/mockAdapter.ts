@@ -7,9 +7,11 @@ import {
   SEED_MOCK_CITATIONS,
   SEED_MOCK_EVAL_RUNS,
   SEED_MOCK_EVIDENCE,
+  SEED_MOCK_FEEDBACK,
   SEED_MOCK_HYPOTHESES,
   SEED_MOCK_INCIDENTS,
   SEED_MOCK_KNOWLEDGE_DOCS,
+  SEED_MOCK_MODEL_HEALTH,
   SEED_MOCK_POSTMORTEMS,
   SEED_MOCK_SERVICES,
   SEED_MOCK_TIMELINE,
@@ -27,6 +29,7 @@ import {
   type ChatHistoryResponse,
   type ChatMessage,
   type ChatSendResponse,
+  type ConfirmFeedbackKnowledgeResponse,
   type CreateApiKeyResponse,
   type CurrentUserResponse,
   type DryRunActionInput,
@@ -40,13 +43,20 @@ import {
   type KnowledgeSearchResponse,
   type ListActionsParams,
   type ListIncidentsParams,
+  type ModelHealthResponse,
+  type ModelOverrideRequest,
+  type ModelTestRequest,
+  type ModelTestResponse,
   type OrganizationSummary,
   type OverviewMetrics,
   type PaginatedResponse,
   type Postmortem,
   type RiskLevel,
   type Role,
+  type RootCauseFeedback,
+  type RootCauseFeedbackListResponse,
   type Service,
+  type SubmitRootCauseFeedbackRequest,
   type TopologyResponse,
   type TotpConfirmResponse,
   type TotpSetupResponse,
@@ -85,6 +95,8 @@ class MockStore {
   evalRuns: EvalRun[] = structuredClone(SEED_MOCK_EVAL_RUNS);
   trustedDevices: TrustedDevice[] = structuredClone(SEED_MOCK_TRUSTED_DEVICES);
   chatMessages: ChatMessage[] = structuredClone(SEED_MOCK_CHAT_MESSAGES);
+  modelHealth: ModelHealthResponse = structuredClone(SEED_MOCK_MODEL_HEALTH);
+  feedback: RootCauseFeedback[] = structuredClone(SEED_MOCK_FEEDBACK);
   killSwitch: KillSwitchState = {
     enabled: false,
     updatedBy: 'system',
@@ -115,6 +127,8 @@ class MockStore {
     this.evalRuns = structuredClone(SEED_MOCK_EVAL_RUNS);
     this.trustedDevices = structuredClone(SEED_MOCK_TRUSTED_DEVICES);
     this.chatMessages = structuredClone(SEED_MOCK_CHAT_MESSAGES);
+    this.modelHealth = structuredClone(SEED_MOCK_MODEL_HEALTH);
+    this.feedback = structuredClone(SEED_MOCK_FEEDBACK);
     this.killSwitch = {
       enabled: false,
       updatedBy: 'system',
@@ -866,5 +880,162 @@ export const mockAdapter = {
       killSwitchEnabled: mockStore.killSwitch.enabled,
     };
     return { ...mockStore.organization };
+  },
+
+  async getModelHealth(): Promise<ModelHealthResponse> {
+    return structuredClone(mockStore.modelHealth);
+  },
+
+  async testModel(input: ModelTestRequest): Promise<ModelTestResponse> {
+    const now = new Date().toISOString();
+    const entry = mockStore.modelHealth.models.find(
+      (m) => m.provider === input.provider && m.model === input.model,
+    );
+    const isRetired = entry?.status === 'retired';
+    const probe = {
+      structuredOutputOk: !isRetired,
+      citationOk: !isRetired,
+      injectionResistOk: !isRetired,
+      verified: !isRetired,
+      latencyMs: isRetired ? 0 : 412,
+      error: isRetired ? 'Model returned HTTP 410 Gone during probe.' : null,
+      verifiedAt: now,
+    };
+    if (entry) {
+      entry.probeResult = probe;
+      entry.lastCheckedAt = now;
+      entry.lastLatencyMs = probe.latencyMs;
+      if (!isRetired) {
+        entry.status = 'active';
+        entry.lastStatusCode = 200;
+        entry.lastError = null;
+      }
+    }
+    return {
+      provider: input.provider,
+      model: input.model,
+      probe,
+      entry: entry ? structuredClone(entry) : null,
+    };
+  },
+
+  async overrideModel(
+    input: ModelOverrideRequest,
+    actorEmail: string,
+  ): Promise<ModelHealthResponse> {
+    const now = new Date().toISOString();
+    const previous = mockStore.modelHealth.overrides[input.role];
+    if (input.provider && input.model) {
+      mockStore.modelHealth.overrides[input.role] = {
+        provider: input.provider,
+        model: input.model,
+        reason: input.reason,
+        updatedAt: now,
+      };
+      for (const m of mockStore.modelHealth.models) {
+        m.manualOverrideRoles = m.manualOverrideRoles.filter((r) => r !== input.role);
+        if (m.provider === input.provider && m.model === input.model) {
+          m.manualOverrideRoles.push(input.role);
+        }
+      }
+      const fallbackPrev = mockStore.modelHealth.roleLists[input.role]?.[0];
+      mockStore.modelHealth.recentSwitches.unshift({
+        id: makeId('sw-mock'),
+        role: input.role,
+        fromProvider: previous?.provider ?? fallbackPrev?.provider ?? input.provider,
+        fromModel: previous?.model ?? fallbackPrev?.model ?? input.model,
+        toProvider: input.provider,
+        toModel: input.model,
+        reason: 'manual_override',
+        statusCode: null,
+        detail: input.reason || `Manual override set by ${actorEmail}`,
+        timestamp: now,
+      });
+    } else {
+      delete mockStore.modelHealth.overrides[input.role];
+      for (const m of mockStore.modelHealth.models) {
+        m.manualOverrideRoles = m.manualOverrideRoles.filter((r) => r !== input.role);
+      }
+    }
+    return structuredClone(mockStore.modelHealth);
+  },
+
+  async syncModelCatalog(): Promise<ModelHealthResponse> {
+    mockStore.modelHealth.catalogLastSyncedAt = new Date().toISOString();
+    return structuredClone(mockStore.modelHealth);
+  },
+
+  async listIncidentFeedback(incidentId: string): Promise<RootCauseFeedbackListResponse> {
+    const items = mockStore.feedback
+      .filter((f) => f.incidentId === incidentId)
+      .map((f) => structuredClone(f));
+    return { items };
+  },
+
+  async submitIncidentFeedback(
+    incidentId: string,
+    input: SubmitRootCauseFeedbackRequest,
+    actorEmail: string,
+  ): Promise<RootCauseFeedback> {
+    const incident = mockStore.incidents.find((i) => i.id === incidentId);
+    const now = new Date().toISOString();
+    const created: RootCauseFeedback = {
+      id: makeId('fb-mock'),
+      orgId: mockStore.organization.id,
+      incidentId,
+      verdict: input.verdict,
+      predictedRootCause: incident?.rootCause ?? null,
+      actualRootCause: input.actualRootCause,
+      notes: input.notes ?? '',
+      submittedBy: actorEmail,
+      confirmedForKnowledge: false,
+      confirmedBy: null,
+      confirmedAt: null,
+      knowledgeDocId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    mockStore.feedback.unshift(created);
+    return structuredClone(created);
+  },
+
+  async confirmFeedbackKnowledge(
+    incidentId: string,
+    feedbackId: string,
+    actorEmail: string,
+  ): Promise<ConfirmFeedbackKnowledgeResponse> {
+    const entry = mockStore.feedback.find(
+      (f) => f.id === feedbackId && f.incidentId === incidentId,
+    );
+    if (!entry) {
+      throw new ApiClientError('Feedback item not found', {
+        code: 'NOT_FOUND',
+        status: 404,
+        requestId: makeId('req'),
+      });
+    }
+    const now = new Date().toISOString();
+    const knowledgeDocId = makeId('kb-fb');
+    entry.confirmedForKnowledge = true;
+    entry.confirmedBy = actorEmail;
+    entry.confirmedAt = now;
+    entry.knowledgeDocId = knowledgeDocId;
+    entry.updatedAt = now;
+    mockStore.knowledgeDocs.unshift({
+      id: knowledgeDocId,
+      title: `Verified Root Cause: ${entry.incidentId}`,
+      kind: 'postmortem',
+      sourcePath: `feedback/${entry.id}.md`,
+      services: [],
+      tags: ['verified-feedback'],
+      chunkCount: 1,
+      checksum: `sha256-${entry.id}`,
+      indexedAt: now,
+    });
+    return {
+      feedback: structuredClone(entry),
+      knowledgeDocId,
+      chunkCount: 1,
+    };
   },
 };
