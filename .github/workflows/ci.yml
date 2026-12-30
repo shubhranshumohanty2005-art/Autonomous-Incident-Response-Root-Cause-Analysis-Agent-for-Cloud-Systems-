@@ -2,7 +2,7 @@ name: OpsPilot CI
 
 on:
   push:
-    branches: [main, 'wave*/**']
+    branches: [main, 'wave*/**', 'feature/**']
   pull_request:
     branches: [main]
 
