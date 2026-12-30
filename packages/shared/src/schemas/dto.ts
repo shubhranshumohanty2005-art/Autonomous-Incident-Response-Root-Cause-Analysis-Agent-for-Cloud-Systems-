@@ -2,9 +2,11 @@ import { z } from 'zod';
 import {
   ActionStatusSchema,
   EntityIdSchema,
+  FeedbackVerdictSchema,
   HealthStatusSchema,
   IncidentStatusSchema,
   IsoDateStringSchema,
+  LlmProviderSchema,
   PaginationQuerySchema,
   RiskLevelSchema,
   RoleSchema,
@@ -22,8 +24,12 @@ import {
   HypothesisSchema,
   IncidentSchema,
   KnowledgeCitationSchema,
+  ModelHealthEntrySchema,
+  ModelProbeResultSchema,
+  ModelSwitchEventSchema,
   PostmortemFollowUpSchema,
   PostmortemSchema,
+  RootCauseFeedbackSchema,
   ServiceSchema,
   TypedActionParamsSchema,
   UserSchema,
@@ -163,6 +169,73 @@ export const IncidentTimelineEntrySchema = z.object({
 export const ResolveIncidentRequestSchema = z.object({
   resolutionSummary: z.string().min(5).max(2000),
 });
+
+// ---- Model Health, Manual Override & Live Probe (Admin only) ----
+export const ModelHealthResponseSchema = z.object({
+  models: z.array(ModelHealthEntrySchema),
+  recentSwitches: z.array(ModelSwitchEventSchema),
+  roleLists: z.record(
+    z.string(),
+    z.array(z.object({ provider: LlmProviderSchema, model: z.string().min(1).max(160) })),
+  ),
+  overrides: z.record(
+    z.string(),
+    z.object({
+      provider: LlmProviderSchema,
+      model: z.string().min(1).max(160),
+      reason: z.string().max(500).optional(),
+      updatedAt: IsoDateStringSchema,
+    }),
+  ),
+  catalogLastSyncedAt: IsoDateStringSchema.nullable(),
+  syncIntervalSeconds: z.number().int().min(60).default(86400),
+});
+export type ModelHealthResponse = z.infer<typeof ModelHealthResponseSchema>;
+
+export const ModelTestRequestSchema = z.object({
+  provider: z.enum(['groq', 'nvidia', 'ollama']),
+  model: z.string().min(1).max(160),
+  role: z.string().min(1).max(64).optional(),
+});
+export type ModelTestRequest = z.infer<typeof ModelTestRequestSchema>;
+
+export const ModelTestResponseSchema = z.object({
+  provider: LlmProviderSchema,
+  model: z.string(),
+  probe: ModelProbeResultSchema,
+  entry: ModelHealthEntrySchema.nullable().optional(),
+});
+export type ModelTestResponse = z.infer<typeof ModelTestResponseSchema>;
+
+export const ModelOverrideRequestSchema = z.object({
+  role: z.string().min(1).max(64),
+  provider: z.enum(['groq', 'nvidia', 'ollama']).nullable(),
+  model: z.string().min(1).max(160).nullable(),
+  reason: z.string().max(500).optional(),
+});
+export type ModelOverrideRequest = z.infer<typeof ModelOverrideRequestSchema>;
+
+// ---- Root-Cause Feedback ----
+export const SubmitRootCauseFeedbackRequestSchema = z.object({
+  verdict: FeedbackVerdictSchema,
+  actualRootCause: z.string().min(2).max(500),
+  notes: z.string().max(2000).optional().default(''),
+});
+export type SubmitRootCauseFeedbackRequest = z.infer<typeof SubmitRootCauseFeedbackRequestSchema>;
+
+export const RootCauseFeedbackListResponseSchema = z.object({
+  items: z.array(RootCauseFeedbackSchema),
+});
+export type RootCauseFeedbackListResponse = z.infer<typeof RootCauseFeedbackListResponseSchema>;
+
+export const ConfirmFeedbackKnowledgeResponseSchema = z.object({
+  feedback: RootCauseFeedbackSchema,
+  knowledgeDocId: EntityIdSchema,
+  chunkCount: z.number().int().min(0),
+});
+export type ConfirmFeedbackKnowledgeResponse = z.infer<
+  typeof ConfirmFeedbackKnowledgeResponseSchema
+>;
 
 // ---- Overview Metrics ----
 export const OverviewMetricsResponseSchema = z.object({

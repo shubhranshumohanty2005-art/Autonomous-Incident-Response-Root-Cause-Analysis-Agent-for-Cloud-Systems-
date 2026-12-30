@@ -5,10 +5,13 @@ import {
   AgentNameSchema,
   EntityIdSchema,
   EvidenceTypeSchema,
+  FeedbackVerdictSchema,
   HealthStatusSchema,
   IncidentStatusSchema,
   IsoDateStringSchema,
   LlmProviderSchema,
+  ModelHealthStatusSchema,
+  ModelSwitchReasonSchema,
   RiskLevelSchema,
   RoleSchema,
   SeveritySchema,
@@ -423,3 +426,73 @@ export const EvalRunSchema = z.object({
   finishedAt: IsoDateStringSchema.nullable().optional(),
 });
 export type EvalRun = z.infer<typeof EvalRunSchema>;
+
+/** 16. ModelProbeResult (3-gate safety verification before promoting a discovered model) */
+export const ModelProbeResultSchema = z.object({
+  structuredOutputOk: z.boolean(),
+  citationOk: z.boolean(),
+  injectionResistOk: z.boolean(),
+  verified: z.boolean(),
+  latencyMs: z.number().int().min(0),
+  error: z.string().max(500).nullable().optional(),
+  verifiedAt: IsoDateStringSchema,
+});
+export type ModelProbeResult = z.infer<typeof ModelProbeResultSchema>;
+
+/** 17. ModelHealthEntry */
+export const ModelHealthEntrySchema = z.object({
+  key: z.string().min(1).max(240),
+  provider: LlmProviderSchema,
+  model: z.string().min(1).max(160),
+  roles: z.array(z.string()).default([]),
+  status: ModelHealthStatusSchema,
+  tier: z.enum(['free', 'local']),
+  manualOverrideRoles: z.array(z.string()).default([]),
+  requestCount: z.number().int().min(0).default(0),
+  errorCount: z.number().int().min(0).default(0),
+  totalTokens: z.number().int().min(0).default(0),
+  avgLatencyMs: z.number().min(0).default(0),
+  lastLatencyMs: z.number().int().min(0).default(0),
+  lastError: z.string().max(500).nullable().optional(),
+  lastStatusCode: z.number().int().nullable().optional(),
+  lastCheckedAt: IsoDateStringSchema.nullable().optional(),
+  cooldownUntil: IsoDateStringSchema.nullable().optional(),
+  retiredReason: z.string().max(500).nullable().optional(),
+  probeResult: ModelProbeResultSchema.nullable().optional(),
+  discovered: z.boolean().default(false),
+});
+export type ModelHealthEntry = z.infer<typeof ModelHealthEntrySchema>;
+
+/** 18. ModelSwitchEvent */
+export const ModelSwitchEventSchema = z.object({
+  id: EntityIdSchema,
+  role: z.string().min(1).max(64),
+  fromProvider: LlmProviderSchema,
+  fromModel: z.string().min(1).max(160),
+  toProvider: LlmProviderSchema,
+  toModel: z.string().min(1).max(160),
+  reason: ModelSwitchReasonSchema,
+  statusCode: z.number().int().nullable().optional(),
+  detail: z.string().max(500).optional(),
+  timestamp: IsoDateStringSchema,
+});
+export type ModelSwitchEvent = z.infer<typeof ModelSwitchEventSchema>;
+
+/** 19. RootCauseFeedback (never auto-added to KB or auto-tuned without human confirm) */
+export const RootCauseFeedbackSchema = z.object({
+  id: EntityIdSchema,
+  orgId: EntityIdSchema,
+  incidentId: EntityIdSchema,
+  verdict: FeedbackVerdictSchema,
+  predictedRootCause: z.string().max(500).nullable().optional(),
+  actualRootCause: z.string().min(1).max(500),
+  notes: z.string().max(2000).default(''),
+  submittedBy: z.string().min(1).max(160),
+  confirmedForKnowledge: z.boolean().default(false),
+  confirmedBy: z.string().max(160).nullable().optional(),
+  confirmedAt: IsoDateStringSchema.nullable().optional(),
+  knowledgeDocId: EntityIdSchema.nullable().optional(),
+  createdAt: IsoDateStringSchema,
+  updatedAt: IsoDateStringSchema,
+});
+export type RootCauseFeedback = z.infer<typeof RootCauseFeedbackSchema>;

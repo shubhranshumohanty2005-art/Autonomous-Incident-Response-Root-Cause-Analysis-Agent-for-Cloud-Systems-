@@ -87,6 +87,37 @@ export type AgentName = z.infer<typeof AgentNameSchema>;
 export const LlmProviderSchema = z.enum(['ollama', 'groq', 'nvidia', 'recorded', 'local']);
 export type LlmProvider = z.infer<typeof LlmProviderSchema>;
 
+/** Runtime health status for a configured model in the automatic failover registry. */
+export const ModelHealthStatusSchema = z.enum(['active', 'cooling_down', 'retired']);
+export type ModelHealthStatus = z.infer<typeof ModelHealthStatusSchema>;
+
+/** Reason code describing why the failover router switched between models. */
+export const ModelSwitchReasonSchema = z.enum([
+  'retired_404',
+  'retired_410',
+  'missing_from_catalog',
+  'temporary_429',
+  'temporary_timeout',
+  'temporary_5xx',
+  'invalid_json',
+  'manual_override',
+  'exhausted_discovered',
+  'provider_error',
+]);
+export type ModelSwitchReason = z.infer<typeof ModelSwitchReasonSchema>;
+
+/** Responder verdict on an incident's root-cause diagnosis. */
+export const FeedbackVerdictSchema = z.enum(['correct', 'wrong']);
+export type FeedbackVerdict = z.infer<typeof FeedbackVerdictSchema>;
+
+/** Notification email categories (informational only — never approval links). */
+export const NotificationTypeSchema = z.enum([
+  'critical_incident',
+  'pending_approval',
+  'model_switch',
+]);
+export type NotificationType = z.infer<typeof NotificationTypeSchema>;
+
 /** Evidence source types collected during investigation. */
 export const EvidenceTypeSchema = z.enum([
   'log',
