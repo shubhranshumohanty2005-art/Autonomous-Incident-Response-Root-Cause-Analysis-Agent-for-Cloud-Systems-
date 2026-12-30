@@ -153,7 +153,7 @@ export interface IncidentTimelineEntry {
 }
 
 export interface AuthSessionResponse {
-  status: 'otp_required' | 'authenticated';
+  status: 'otp_required' | 'totp_required' | 'authenticated';
   challengeId?: string;
   emailMasked: string;
   resendAfterSeconds: number;

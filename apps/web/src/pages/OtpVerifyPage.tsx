@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, CheckCircle2, Clock, Mail, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  KeyRound,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import { formatCountdown } from '@/lib/format';
 import { env } from '@/lib/env';
-import { Button, Card, CardContent } from '@/components/ui';
+import { Button, Card, CardContent, Input } from '@/components/ui';
 
 const OTP_LENGTH = 6;
 
@@ -16,9 +25,13 @@ export function OtpVerifyPage() {
   const addToast = useUiStore((s) => s.addToast);
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
+  const redirectTo = (location.state as { from?: string } | null)?.from ?? '/dashboard';
+
+  const isTotp = challenge?.method === 'totp';
 
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
@@ -37,8 +50,10 @@ export function OtpVerifyPage() {
   }, []);
 
   useEffect(() => {
-    inputsRef.current[0]?.focus();
-  }, []);
+    if (!useRecovery) {
+      inputsRef.current[0]?.focus();
+    }
+  }, [useRecovery]);
 
   if (!challenge) {
     return (
@@ -49,7 +64,7 @@ export function OtpVerifyPage() {
             <div>
               <h1 className="text-lg font-semibold">No active verification challenge</h1>
               <p className="text-xs text-fg-muted mt-1">
-                Start by signing in with Google to receive a 6-digit email verification code.
+                Start by signing in to complete two-factor verification.
               </p>
             </div>
             <Link to="/login">
@@ -66,6 +81,8 @@ export function OtpVerifyPage() {
 
   const expiry = formatCountdown(challenge.expiresAt, nowMs);
   const code = digits.join('');
+  const trimmedRecovery = recoveryCode.trim();
+  const canSubmit = isTotp && useRecovery ? trimmedRecovery.length >= 8 : code.length === OTP_LENGTH;
 
   const handleDigitChange = (index: number, raw: string) => {
     const cleaned = raw.replace(/\D/g, '');
@@ -129,16 +146,22 @@ export function OtpVerifyPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length !== OTP_LENGTH || locked || expiry.expired) return;
+    if (!canSubmit || locked || expiry.expired) return;
 
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiClient.verifyOtp({
-        challengeId: challenge.challengeId,
-        code,
-        trustDevice,
-      });
+      const res = isTotp
+        ? await apiClient.verifyLoginTotp(
+            useRecovery
+              ? { challengeId: challenge.challengeId, recoveryCode: trimmedRecovery }
+              : { challengeId: challenge.challengeId, code },
+          )
+        : await apiClient.verifyOtp({
+            challengeId: challenge.challengeId,
+            code,
+            trustDevice,
+          });
       setSession({
         user: res.user,
         csrfToken: res.csrfToken,
@@ -146,9 +169,13 @@ export function OtpVerifyPage() {
       });
       addToast({
         title: 'Verification succeeded',
-        description: res.trustedDeviceExpiresAt
-          ? 'This device is trusted for 7 days.'
-          : 'Welcome to OpsPilot Control Room.',
+        description: isTotp
+          ? useRecovery
+            ? 'Signed in with a single-use recovery code.'
+            : 'Authenticator verified. Welcome to OpsPilot Control Room.'
+          : res.trustedDeviceExpiresAt
+            ? 'This device is trusted for 7 days.'
+            : 'Welcome to OpsPilot Control Room.',
         tone: 'success',
       });
       navigate(redirectTo, { replace: true });
@@ -158,15 +185,19 @@ export function OtpVerifyPage() {
       if (msg.toLowerCase().includes('locked') || (err as { status?: number })?.status === 429) {
         setLocked(true);
       }
-      setDigits(Array(OTP_LENGTH).fill(''));
-      inputsRef.current[0]?.focus();
+      if (useRecovery) {
+        setRecoveryCode('');
+      } else {
+        setDigits(Array(OTP_LENGTH).fill(''));
+        inputsRef.current[0]?.focus();
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleResend = async () => {
-    if (resendCooldown > 0 || locked) return;
+    if (isTotp || resendCooldown > 0 || locked) return;
     setResending(true);
     setError(null);
     try {
@@ -185,12 +216,38 @@ export function OtpVerifyPage() {
       <div className="w-full max-w-md space-y-5">
         <div className="text-center space-y-2">
           <div className="h-12 w-12 rounded-2xl bg-accent-soft border border-accent/40 flex items-center justify-center mx-auto">
-            <Mail className="h-6 w-6 text-accent" aria-hidden="true" />
+            {isTotp ? (
+              <ShieldCheck className="h-6 w-6 text-accent" aria-hidden="true" />
+            ) : (
+              <Mail className="h-6 w-6 text-accent" aria-hidden="true" />
+            )}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Verify your email</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {isTotp
+              ? useRecovery
+                ? 'Use a recovery code'
+                : 'Enter authenticator code'
+              : 'Verify your email'}
+          </h1>
           <p className="text-sm text-fg-muted">
-            Enter the 6-digit code sent to{' '}
-            <span className="font-mono text-fg">{challenge.emailMasked}</span>
+            {isTotp ? (
+              useRecovery ? (
+                <>
+                  Enter one of your single-use recovery codes for{' '}
+                  <span className="font-mono text-fg">{challenge.emailMasked}</span>
+                </>
+              ) : (
+                <>
+                  Enter the 6-digit code from Google or Microsoft Authenticator for{' '}
+                  <span className="font-mono text-fg">{challenge.emailMasked}</span>
+                </>
+              )
+            ) : (
+              <>
+                Enter the 6-digit code sent to{' '}
+                <span className="font-mono text-fg">{challenge.emailMasked}</span>
+              </>
+            )}
           </p>
         </div>
 
@@ -201,7 +258,7 @@ export function OtpVerifyPage() {
                 <span className="inline-flex items-center gap-1.5 font-mono">
                   <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                   {expiry.expired ? (
-                    <span className="text-danger font-semibold">Code expired</span>
+                    <span className="text-danger font-semibold">Challenge expired</span>
                   ) : (
                     <span>Expires in {expiry.label}</span>
                   )}
@@ -211,31 +268,52 @@ export function OtpVerifyPage() {
                 )}
               </div>
 
-              <div
-                className="flex items-center justify-between gap-2"
-                role="group"
-                aria-label="6-digit verification code"
-              >
-                {digits.map((digit, index) => (
-                  <input
-                    key={index}
-                    ref={(el) => {
-                      inputsRef.current[index] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                    maxLength={OTP_LENGTH}
-                    value={digit}
+              {isTotp && useRecovery ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="recovery-code-input" className="text-xs font-medium text-fg">
+                    Single-use recovery code
+                  </label>
+                  <Input
+                    id="recovery-code-input"
+                    aria-label="Recovery code"
+                    placeholder="OPSP-XXXX-XXXX"
+                    autoComplete="off"
                     disabled={locked || expiry.expired || submitting}
-                    aria-label={`Digit ${index + 1}`}
-                    onChange={(e) => handleDigitChange(index, e.target.value)}
-                    onPaste={handlePaste}
-                    onKeyDown={(e) => handleKeyDown(index, e)}
-                    className="h-12 w-full rounded-lg border border-border-strong bg-surface-sunken text-center font-mono text-xl font-bold text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
+                    value={recoveryCode}
+                    onChange={(e) => {
+                      setRecoveryCode(e.target.value.toUpperCase());
+                      setError(null);
+                    }}
+                    className="font-mono text-center tracking-wider"
                   />
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div
+                  className="flex items-center justify-between gap-2"
+                  role="group"
+                  aria-label="6-digit verification code"
+                >
+                  {digits.map((digit, index) => (
+                    <input
+                      key={index}
+                      ref={(el) => {
+                        inputsRef.current[index] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                      maxLength={OTP_LENGTH}
+                      value={digit}
+                      disabled={locked || expiry.expired || submitting}
+                      aria-label={`Digit ${index + 1}`}
+                      onChange={(e) => handleDigitChange(index, e.target.value)}
+                      onPaste={handlePaste}
+                      onKeyDown={(e) => handleKeyDown(index, e)}
+                      className="h-12 w-full rounded-lg border border-border-strong bg-surface-sunken text-center font-mono text-xl font-bold text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
+                    />
+                  ))}
+                </div>
+              )}
 
               {error && (
                 <div
@@ -247,15 +325,17 @@ export function OtpVerifyPage() {
                 </div>
               )}
 
-              <label className="flex items-center gap-2.5 text-xs text-fg-secondary cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={trustDevice}
-                  onChange={(e) => setTrustDevice(e.target.checked)}
-                  className="h-4 w-4 rounded border-border-strong accent-accent"
-                />
-                <span>Trust this device for 7 days (skip OTP on future sign-ins)</span>
-              </label>
+              {!isTotp && (
+                <label className="flex items-center gap-2.5 text-xs text-fg-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={trustDevice}
+                    onChange={(e) => setTrustDevice(e.target.checked)}
+                    className="h-4 w-4 rounded border-border-strong accent-accent"
+                  />
+                  <span>Trust this device for 7 days (skip OTP on future sign-ins)</span>
+                </label>
+              )}
 
               <Button
                 type="submit"
@@ -263,7 +343,7 @@ export function OtpVerifyPage() {
                 size="lg"
                 className="w-full"
                 loading={submitting}
-                disabled={code.length !== OTP_LENGTH || locked || expiry.expired}
+                disabled={!canSubmit || locked || expiry.expired}
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 Verify &amp; Continue
@@ -274,15 +354,32 @@ export function OtpVerifyPage() {
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Change account
                 </Link>
-                <button
-                  type="button"
-                  disabled={resendCooldown > 0 || resending || locked}
-                  onClick={handleResend}
-                  className="inline-flex items-center gap-1.5 font-medium text-accent hover:text-accent-hover disabled:text-fg-muted disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
-                </button>
+                {isTotp ? (
+                  <button
+                    type="button"
+                    disabled={locked || expiry.expired}
+                    onClick={() => {
+                      setUseRecovery((prev) => !prev);
+                      setError(null);
+                      setRecoveryCode('');
+                      setDigits(Array(OTP_LENGTH).fill(''));
+                    }}
+                    className="inline-flex items-center gap-1.5 font-medium text-accent hover:text-accent-hover disabled:text-fg-muted disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    {useRecovery ? 'Use authenticator code' : 'Use a recovery code'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0 || resending || locked}
+                    onClick={handleResend}
+                    className="inline-flex items-center gap-1.5 font-medium text-accent hover:text-accent-hover disabled:text-fg-muted disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                  </button>
+                )}
               </div>
             </form>
           </CardContent>

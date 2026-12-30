@@ -53,8 +53,16 @@ interface StoredTrustedDevice {
   expiresAt: string;
 }
 
+interface StoredTotpLoginChallenge {
+  userId: string;
+  orgId: string;
+  email: string;
+  attempts: number;
+  createdAt: string;
+}
+
 export interface SessionInitResult {
-  status: 'otp_required' | 'authenticated';
+  status: 'otp_required' | 'totp_required' | 'authenticated';
   challengeId?: string;
   emailMasked: string;
   resendAfterSeconds: number;
@@ -301,7 +309,48 @@ export class AuthService {
     const userDoc = await this.upsertUser(identity);
     const userDto = toUserDto(userDoc);
 
-    // Check revocable 7-day trusted-device cookie
+    // If TOTP authenticator is enabled, ALWAYS require a 6-digit TOTP (or recovery code)
+    // before issuing a dashboard session — even on a previously trusted device.
+    if (userDoc.totpEnabled && userDoc.totpSecretEncrypted) {
+      await this.checkLockout(userDto.id);
+
+      const challengeId = generateOpaqueToken(16);
+      const challenge: StoredTotpLoginChallenge = {
+        userId: userDto.id,
+        orgId: userDto.orgId,
+        email: userDto.email,
+        attempts: 0,
+        createdAt: new Date().toISOString(),
+      };
+
+      await this.redis.set(`totp:chal:${challengeId}`, JSON.stringify(challenge), {
+        ex: this.env.OTP_TTL_SECONDS,
+      });
+
+      await recordAudit(
+        {
+          orgId: userDto.orgId,
+          actorId: userDto.id,
+          actorRole: userDto.role,
+          eventType: 'auth.login.totp_required',
+          resourceType: 'user',
+          resourceId: userDto.id,
+          outcome: 'succeeded',
+          ip: meta.ip,
+          requestId: meta.requestId,
+        },
+        this.logger,
+      );
+
+      return {
+        status: 'totp_required',
+        challengeId,
+        emailMasked: maskEmail(userDto.email),
+        resendAfterSeconds: 0,
+      };
+    }
+
+    // Check revocable 7-day trusted-device cookie (only when TOTP is not enabled)
     const isTrusted = await this.checkTrustedDevice(userDto.id, trustedDeviceCookie);
     if (isTrusted) {
       userDoc.lastLoginAt = new Date();
@@ -525,6 +574,209 @@ export class AuthService {
       csrfToken,
       trustedDeviceToken,
       trustedDeviceExpiresAt,
+    };
+  }
+
+  public async verifyLoginTotp(params: {
+    challengeId: string;
+    code?: string;
+    recoveryCode?: string;
+    nowMs?: number;
+    ip?: string;
+    requestId?: string;
+  }): Promise<VerifyOtpResult> {
+    const chalKey = `totp:chal:${params.challengeId}`;
+    const raw = await this.redis.get(chalKey);
+    if (!raw) {
+      throw Errors.unauthorized(GENERIC_TOTP_ERROR, 'INVALID_TOTP');
+    }
+
+    const challenge = JSON.parse(raw) as StoredTotpLoginChallenge;
+    if (!challenge.orgId) {
+      throw Errors.unauthorized(GENERIC_TOTP_ERROR, 'INVALID_TOTP');
+    }
+    const orgId = challenge.orgId;
+    await this.checkLockout(challenge.userId);
+
+    const userDoc = await UserModel.findOne({ _id: challenge.userId, orgId });
+    if (!userDoc || !userDoc.totpEnabled || !userDoc.totpSecretEncrypted) {
+      await this.redis.del(chalKey);
+      throw Errors.unauthorized(GENERIC_TOTP_ERROR, 'INVALID_TOTP');
+    }
+
+    const handleFailure = async (
+      eventType: string,
+      errorCode: 'INVALID_TOTP' | 'TOTP_REPLAYED' | 'INVALID_RECOVERY_CODE',
+      message: string,
+    ): Promise<never> => {
+      const nextAttempts = challenge.attempts + 1;
+      const failsKey = `otp:fails:${challenge.userId}`;
+      const totalFails = await this.redis.incr(failsKey);
+      if (totalFails === 1) {
+        await this.redis.expire(failsKey, this.env.OTP_LOCK_SECONDS);
+      }
+
+      if (nextAttempts >= this.env.OTP_MAX_ATTEMPTS || totalFails >= this.env.OTP_MAX_ATTEMPTS) {
+        await this.redis.set(`otp:lock:${challenge.userId}`, '1', {
+          ex: this.env.OTP_LOCK_SECONDS,
+        });
+        await this.redis.del(chalKey);
+        await recordAudit(
+          {
+            orgId,
+            actorId: challenge.userId,
+            actorRole: userDoc.role,
+            eventType: 'auth.login.totp_locked',
+            resourceType: 'user',
+            resourceId: challenge.userId,
+            outcome: 'denied',
+            ip: params.ip,
+            requestId: params.requestId,
+            metadata: { attempts: totalFails },
+          },
+          this.logger,
+        );
+        throw Errors.tooManyRequests(
+          'Too many failed verification attempts. Account verification temporarily locked.',
+          'OTP_LOCKED',
+          { retryAfterSeconds: this.env.OTP_LOCK_SECONDS },
+        );
+      }
+
+      const remainingTtl = await this.redis.ttl(chalKey);
+      challenge.attempts = nextAttempts;
+      await this.redis.set(chalKey, JSON.stringify(challenge), {
+        ex: remainingTtl > 0 ? remainingTtl : this.env.OTP_TTL_SECONDS,
+      });
+
+      await recordAudit(
+        {
+          orgId,
+          actorId: challenge.userId,
+          actorRole: userDoc.role,
+          eventType,
+          resourceType: 'user',
+          resourceId: challenge.userId,
+          outcome: 'denied',
+          ip: params.ip,
+          requestId: params.requestId,
+        },
+        this.logger,
+      );
+
+      throw Errors.unauthorized(message, errorCode);
+    };
+
+    let usedRecovery = false;
+    let remainingRecoveryCodes: number | undefined;
+
+    if (params.recoveryCode) {
+      const hashes = [...(userDoc.totpRecoveryCodeHashes ?? [])];
+      const idx = findMatchingRecoveryCodeIndex(
+        this.env.SESSION_HMAC_SECRET,
+        params.recoveryCode,
+        hashes,
+      );
+      if (idx === -1) {
+        return handleFailure(
+          'auth.login.recovery_failed',
+          'INVALID_RECOVERY_CODE',
+          'Invalid or already used recovery code',
+        );
+      }
+      const matchedHash = hashes[idx]!;
+      const pulled = await UserModel.findOneAndUpdate(
+        { _id: userDoc._id, orgId, totpRecoveryCodeHashes: matchedHash },
+        { $pull: { totpRecoveryCodeHashes: matchedHash } },
+        { returnDocument: 'after' },
+      );
+      if (!pulled) {
+        return handleFailure(
+          'auth.login.recovery_failed',
+          'INVALID_RECOVERY_CODE',
+          'Invalid or already used recovery code',
+        );
+      }
+      usedRecovery = true;
+      remainingRecoveryCodes = pulled!.totpRecoveryCodeHashes.length;
+    } else if (params.code) {
+      const secretBase32 = decryptTotpSecret(userDoc.totpSecretEncrypted, this.totpMasterKey);
+      const check = verifyTotpCode({
+        secretBase32,
+        code: params.code,
+        nowMs: params.nowMs,
+        windowSteps: 1,
+        lastUsedStep: userDoc.totpLastUsedStep ?? null,
+      });
+      if (!check.valid) {
+        return handleFailure(
+          check.reason === 'replayed_step'
+            ? 'auth.login.totp_replay_blocked'
+            : 'auth.login.totp_failed',
+          check.reason === 'replayed_step' ? 'TOTP_REPLAYED' : 'INVALID_TOTP',
+          GENERIC_TOTP_ERROR,
+        );
+      }
+      const updated = await UserModel.findOneAndUpdate(
+        { _id: userDoc._id, orgId, totpLastUsedStep: userDoc.totpLastUsedStep ?? null },
+        { $set: { totpLastUsedStep: check.matchedStep } },
+        { returnDocument: 'after' },
+      );
+      if (!updated) {
+        return handleFailure(
+          'auth.login.totp_replay_blocked',
+          'TOTP_REPLAYED',
+          GENERIC_TOTP_ERROR,
+        );
+      }
+    } else {
+      throw Errors.unauthorized(GENERIC_TOTP_ERROR, 'INVALID_TOTP');
+    }
+
+    // Consume login challenge (strictly single-use)
+    const deletedCount = await this.redis.del(chalKey);
+    if (deletedCount !== 1) {
+      throw Errors.unauthorized(GENERIC_TOTP_ERROR, 'INVALID_TOTP');
+    }
+    await this.redis.del(`otp:fails:${challenge.userId}`);
+
+    const refreshedUserDoc = await UserModel.findOneAndUpdate(
+      { _id: userDoc._id, orgId },
+      { $set: { lastLoginAt: new Date(), emailVerified: true } },
+      { returnDocument: 'after' },
+    );
+    const userDto = toUserDto(refreshedUserDoc ?? userDoc);
+
+    const { sessionToken, refreshToken, csrfToken } = await this.issueSession(userDto, false);
+    const sessionHash = hashWithPepper(this.env.SESSION_HMAC_SECRET, sessionToken);
+    await this.redis.set(`mfa_verified:${sessionHash}`, new Date().toISOString(), {
+      ex: 300,
+    });
+
+    await recordAudit(
+      {
+        orgId: userDto.orgId,
+        actorId: userDto.id,
+        actorRole: userDto.role,
+        eventType: usedRecovery ? 'auth.login.recovery_used' : 'auth.login.totp_verified',
+        resourceType: 'user',
+        resourceId: userDto.id,
+        outcome: 'succeeded',
+        ip: params.ip,
+        requestId: params.requestId,
+        metadata:
+          remainingRecoveryCodes !== undefined ? { remainingRecoveryCodes } : undefined,
+      },
+      this.logger,
+    );
+
+    return {
+      status: 'authenticated',
+      user: userDto,
+      sessionToken,
+      refreshToken,
+      csrfToken,
+      trustedDeviceExpiresAt: null,
     };
   }
 

@@ -48,6 +48,7 @@ export function LoginPage() {
         emailMasked: res.emailMasked,
         resendAfterSeconds: res.resendAfterSeconds,
         expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        method: res.status === 'totp_required' ? 'totp' : 'otp',
       });
       navigate('/otp', { state: { from: redirectTo } });
     }

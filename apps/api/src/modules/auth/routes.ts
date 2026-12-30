@@ -8,6 +8,7 @@ import {
   ResendOtpResponseSchema,
   TotpSetupResponseSchema,
   TotpVerifyRequestSchema,
+  VerifyLoginTotpRequestSchema,
   VerifyOtpRequestSchema,
   VerifyOtpResponseSchema,
 } from '@opspilot/shared';
@@ -126,10 +127,43 @@ export function createAuthRouter(
       }
 
       const payload = CreateSessionResponseSchema.parse({
-        status: 'otp_required',
+        status: result.status === 'totp_required' ? 'totp_required' : 'otp_required',
         challengeId: result.challengeId,
         emailMasked: result.emailMasked,
         resendAfterSeconds: result.resendAfterSeconds,
+      });
+      res.status(200).json(payload);
+    },
+  );
+
+  router.post(
+    '/totp/login/verify',
+    authRateLimit,
+    validateRequest({ body: VerifyLoginTotpRequestSchema }),
+    async (req: Request, res: Response) => {
+      const { challengeId, code, recoveryCode } = req.validatedBody as z.infer<
+        typeof VerifyLoginTotpRequestSchema
+      >;
+      const result = await authService.verifyLoginTotp({
+        challengeId,
+        code,
+        recoveryCode,
+        ip: getClientIp(req),
+        requestId: req.requestId,
+      });
+
+      setSessionCookies(
+        res,
+        result.sessionToken,
+        result.csrfToken,
+        undefined,
+        result.refreshToken,
+      );
+      const payload = VerifyOtpResponseSchema.parse({
+        status: 'authenticated',
+        user: result.user,
+        csrfToken: result.csrfToken,
+        trustedDeviceExpiresAt: null,
       });
       res.status(200).json(payload);
     },

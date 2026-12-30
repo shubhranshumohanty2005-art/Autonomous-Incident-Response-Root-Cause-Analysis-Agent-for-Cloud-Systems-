@@ -223,6 +223,29 @@ export const mockAdapter = {
     };
   },
 
+  async verifyLoginTotp(input: {
+    challengeId: string;
+    code?: string;
+    recoveryCode?: string;
+  }): Promise<VerifyOtpResponse> {
+    const validTotp = input.code === '123456';
+    const validRecovery = input.recoveryCode === 'OPSP-1A2B-3C4D';
+    if (!validTotp && !validRecovery) {
+      throw new ApiClientError('Invalid or already used authenticator code', {
+        code: 'INVALID_TOTP',
+        status: 401,
+        requestId: makeId('req'),
+      });
+    }
+    const user = mockStore.users[0]!;
+    return {
+      status: 'authenticated',
+      user: { ...user, totpEnabled: true },
+      csrfToken: 'mock-csrf-token-0123456789abcdef',
+      trustedDeviceExpiresAt: null,
+    };
+  },
+
   async resendOtp(challengeId: string): Promise<{ sent: true; resendAfterSeconds: number }> {
     const lastSent = mockStore.otpLastSentAt.get(challengeId) ?? 0;
     const elapsedSec = Math.floor((Date.now() - lastSent) / 1000);

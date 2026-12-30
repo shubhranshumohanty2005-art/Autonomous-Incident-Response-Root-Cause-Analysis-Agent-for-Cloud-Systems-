@@ -35,12 +35,12 @@ import {
   UserSchema,
 } from './entities.js';
 
-// ---- Auth & Email OTP ----
+// ---- Auth & Email OTP / TOTP ----
 export const CreateSessionRequestSchema = z.object({
   idToken: z.string().min(20),
 });
 export const CreateSessionResponseSchema = z.object({
-  status: z.enum(['otp_required', 'authenticated']),
+  status: z.enum(['otp_required', 'totp_required', 'authenticated']),
   challengeId: z.string().optional(),
   emailMasked: z.string(),
   resendAfterSeconds: z.number().int().min(0).default(60),
@@ -53,6 +53,19 @@ export const VerifyOtpRequestSchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'OTP must be a 6-digit numeric code'),
   trustDevice: z.boolean().default(false),
 });
+export const VerifyLoginTotpRequestSchema = z
+  .object({
+    challengeId: z.string().min(1),
+    code: z
+      .string()
+      .regex(/^\d{6}$/, 'Authenticator code must be a 6-digit numeric code')
+      .optional(),
+    recoveryCode: z.string().min(8).max(64).optional(),
+    trustDevice: z.boolean().default(false),
+  })
+  .refine((v) => Boolean(v.code) !== Boolean(v.recoveryCode), {
+    message: 'Provide either a 6-digit authenticator code or a recovery code',
+  });
 export const VerifyOtpResponseSchema = z.object({
   status: z.literal('authenticated'),
   user: UserSchema,

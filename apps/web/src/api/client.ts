@@ -134,6 +134,18 @@ export const apiClient = {
     });
   },
 
+  async verifyLoginTotp(input: {
+    challengeId: string;
+    code?: string;
+    recoveryCode?: string;
+  }): Promise<VerifyOtpResponse> {
+    if (env.useMocks) return (await getMockAdapter()).verifyLoginTotp(input);
+    return request<VerifyOtpResponse>('/auth/totp/login/verify', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
   async resendOtp(challengeId: string): Promise<{ sent: true; resendAfterSeconds: number }> {
     if (env.useMocks) return (await getMockAdapter()).resendOtp(challengeId);
     return request<{ sent: true; resendAfterSeconds: number }>('/auth/otp/resend', {

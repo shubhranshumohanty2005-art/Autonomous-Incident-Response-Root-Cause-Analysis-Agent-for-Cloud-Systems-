@@ -8,6 +8,7 @@ export interface OtpChallenge {
   emailMasked: string;
   resendAfterSeconds: number;
   expiresAt: string;
+  method?: 'otp' | 'totp';
 }
 
 interface AuthState {

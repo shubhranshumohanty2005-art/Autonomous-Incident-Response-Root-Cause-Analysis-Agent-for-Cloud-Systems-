@@ -61,7 +61,7 @@ describe('Auth: Login & 6-box Email OTP', () => {
     renderWithProviders(
       <Routes>
         <Route path="/otp" element={<OtpVerifyPage />} />
-        <Route path="/" element={<div>Dashboard Home</div>} />
+        <Route path="/dashboard" element={<div>Dashboard Home</div>} />
       </Routes>,
       { route: '/otp' },
     );
@@ -128,5 +128,69 @@ describe('Auth: Login & 6-box Email OTP', () => {
     renderWithProviders(<OtpVerifyPage />, { route: '/otp' });
     const resendBtn = screen.getByRole('button', { name: /Resend in 60s/i });
     expect(resendBtn).toBeDisabled();
+  });
+
+  it('handles TOTP login challenge mode with 6-box paste and hides email resend & trust-device checkbox', async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      otpChallenge: {
+        challengeId: 'chal-totp-login',
+        emailMasked: 'a***@opspilot.local',
+        resendAfterSeconds: 0,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        method: 'totp',
+      },
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/otp" element={<OtpVerifyPage />} />
+        <Route path="/dashboard" element={<div>OpsPilot Dashboard</div>} />
+      </Routes>,
+      { route: '/otp' },
+    );
+
+    expect(screen.getByRole('heading', { name: /Enter authenticator code/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Resend/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Trust this device/i)).not.toBeInTheDocument();
+
+    fireEvent.paste(screen.getByLabelText('Digit 1'), {
+      clipboardData: { getData: () => '123456' },
+    });
+    await user.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('OpsPilot Dashboard')).toBeInTheDocument();
+    });
+    expect(useAuthStore.getState().user?.totpEnabled).toBe(true);
+  });
+
+  it('allows switching to a single-use recovery code during TOTP login', async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      otpChallenge: {
+        challengeId: 'chal-totp-recovery',
+        emailMasked: 'a***@opspilot.local',
+        resendAfterSeconds: 0,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        method: 'totp',
+      },
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/otp" element={<OtpVerifyPage />} />
+        <Route path="/dashboard" element={<div>OpsPilot Dashboard</div>} />
+      </Routes>,
+      { route: '/otp' },
+    );
+
+    await user.click(screen.getByRole('button', { name: /Use a recovery code/i }));
+    await user.type(screen.getByLabelText(/Recovery code/i), 'OPSP-1A2B-3C4D');
+    await user.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('OpsPilot Dashboard')).toBeInTheDocument();
+    });
   });
 });
