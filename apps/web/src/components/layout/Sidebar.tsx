@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BookOpen,
+  Cpu,
   FileText,
   FlaskConical,
   LayoutDashboard,
@@ -19,7 +20,14 @@ import { useAuthStore } from '@/stores/authStore';
 import { useActionsQuery } from '@/api/queries';
 import { cn } from '@/lib/cn';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  end?: boolean;
+  showBadge?: boolean;
+  adminOnly?: boolean;
+}> = [
   { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
   { to: '/topology', label: 'Topology', icon: Network },
@@ -28,6 +36,7 @@ const NAV_ITEMS = [
   { to: '/postmortems', label: 'Postmortems', icon: FileText },
   { to: '/knowledge', label: 'Knowledge', icon: BookOpen },
   { to: '/evaluation', label: 'Evaluation', icon: FlaskConical },
+  { to: '/models', label: 'Model Health', icon: Cpu, adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -72,7 +81,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5" aria-label="Primary navigation">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'admin').map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

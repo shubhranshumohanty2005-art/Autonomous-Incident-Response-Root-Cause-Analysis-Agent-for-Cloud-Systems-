@@ -7,8 +7,11 @@ import type {
   EvalRun,
   ListActionsParams,
   ListIncidentsParams,
+  ModelOverrideRequest,
+  ModelTestRequest,
   Postmortem,
   Role,
+  SubmitRootCauseFeedbackRequest,
   UpdateOrganizationPayload,
 } from './types';
 import { useAuthStore } from '@/stores/authStore';
@@ -21,6 +24,7 @@ export const queryKeys = {
   incidents: (params: ListIncidentsParams) => ['incidents', params] as const,
   incidentDetail: (id: string) => ['incident', id] as const,
   incidentTimeline: (id: string) => ['incident-timeline', id] as const,
+  incidentFeedback: (id: string) => ['incident-feedback', id] as const,
   actions: (params: ListActionsParams) => ['actions', params] as const,
   killSwitch: ['kill-switch'] as const,
   postmortems: ['postmortems'] as const,
@@ -31,6 +35,7 @@ export const queryKeys = {
   auditLogs: ['audit-logs'] as const,
   trustedDevices: ['trusted-devices'] as const,
   organization: ['organization'] as const,
+  modelHealth: ['model-health'] as const,
 };
 
 export function useOverviewQuery() {
@@ -519,6 +524,156 @@ export function useVerifyAuditChainMutation() {
     onError: (err) => {
       addToast({
         title: 'Audit verification failed',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useModelHealthQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.modelHealth,
+    queryFn: () => apiClient.getModelHealth(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useTestModelMutation() {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (input: ModelTestRequest) => apiClient.testModel(input),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.modelHealth });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title: res.probe.verified
+          ? `Probe passed for ${res.provider}/${res.model}`
+          : `Probe failed for ${res.provider}/${res.model}`,
+        description: res.probe.verified
+          ? `All 3 safety gates (JSON, Cite, Injection) verified in ${res.probe.latencyMs}ms.`
+          : res.probe.error ?? `One or more safety gates failed (${res.probe.latencyMs}ms).`,
+        tone: res.probe.verified ? 'success' : 'warning',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Model probe failed',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useOverrideModelMutation() {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (input: ModelOverrideRequest) => apiClient.overrideModel(input),
+    onSuccess: (_res, variables) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.modelHealth });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title:
+          variables.provider && variables.model
+            ? `Override saved for ${variables.role}`
+            : `Override cleared for ${variables.role}`,
+        description:
+          variables.provider && variables.model
+            ? `Pinned ${variables.role} to ${variables.provider}/${variables.model}.`
+            : `Restored automatic failover chain for ${variables.role}.`,
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Failed to update model override',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useSyncModelCatalogMutation() {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: () => apiClient.syncModelCatalog(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.modelHealth });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title: 'Live model catalogs synced',
+        description: 'Provider catalogs refreshed and checked for retired models.',
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Catalog sync failed',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useIncidentFeedbackQuery(incidentId: string) {
+  return useQuery({
+    queryKey: queryKeys.incidentFeedback(incidentId),
+    queryFn: () => apiClient.listIncidentFeedback(incidentId),
+    enabled: Boolean(incidentId),
+  });
+}
+
+export function useSubmitIncidentFeedbackMutation(incidentId: string) {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (input: SubmitRootCauseFeedbackRequest) =>
+      apiClient.submitIncidentFeedback(incidentId, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.incidentFeedback(incidentId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title: 'Root-cause feedback recorded',
+        description: 'Awaiting human confirmation before adding to the knowledge base.',
+        tone: 'info',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Failed to submit feedback',
+        description: err instanceof Error ? err.message : 'Unexpected error',
+        tone: 'error',
+      });
+    },
+  });
+}
+
+export function useConfirmFeedbackKnowledgeMutation(incidentId: string) {
+  const qc = useQueryClient();
+  const addToast = useUiStore((s) => s.addToast);
+  return useMutation({
+    mutationFn: (feedbackId: string) =>
+      apiClient.confirmFeedbackKnowledge(incidentId, feedbackId),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.incidentFeedback(incidentId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.knowledge });
+      void qc.invalidateQueries({ queryKey: queryKeys.auditLogs });
+      addToast({
+        title: 'Confirmed & added to Knowledge Base',
+        description: `Indexed as ${res.knowledgeDocId} (${res.chunkCount} chunk${res.chunkCount === 1 ? '' : 's'}).`,
+        tone: 'success',
+      });
+    },
+    onError: (err) => {
+      addToast({
+        title: 'Knowledge confirmation failed',
         description: err instanceof Error ? err.message : 'Unexpected error',
         tone: 'error',
       });
