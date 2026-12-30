@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from typing import Any
 
 from .base import (
     LlmProviderAdapter,
@@ -82,12 +83,20 @@ class RecordedAdapter(LlmProviderAdapter):
         responses_by_role: dict[str, str] | None = None,
         responder: RecordedResponder | None = None,
         model: str = DEFAULT_RECORDED_MODEL,
+        catalog_models: list[dict[str, Any]] | None = None,
     ) -> None:
         self._by_hash = dict(responses_by_hash or {})
         self._by_role = dict(responses_by_role or {})
         self._responder = responder
         self._model = model
+        self._catalog_models = list(catalog_models) if catalog_models is not None else None
         self.calls: list[LlmRequest] = []
+
+    def list_models(self, *, timeout_seconds: float = 10.0) -> list[dict[str, Any]]:
+        _ = timeout_seconds
+        if self._catalog_models is not None:
+            return list(self._catalog_models)
+        return [{"id": self._model, "provider": self.name, "active": True}]
 
     @property
     def name(self) -> LlmProviderName:

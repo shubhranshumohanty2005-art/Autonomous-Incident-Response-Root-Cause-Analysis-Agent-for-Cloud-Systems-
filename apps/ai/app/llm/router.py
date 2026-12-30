@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from app.guardrails.redactor import redact_text
+from app.schemas.contracts import LlmProvider, ModelSwitchReason
 
 from .base import (
     CLOUD_PROVIDERS,
@@ -29,11 +30,11 @@ from .nvidia import NvidiaAdapter
 from .ollama import OllamaAdapter
 from .rate_limiter import InMemoryRateLimiter, RateLimiter
 from .recorded import RecordedAdapter
+from .registry import HEAVY_ROLES, ModelRegistry
 
 logger = logging.getLogger("opspilot.ai.llm.router")
 
 FAST_ROLES: frozenset[str] = frozenset({"planner", "logs", "metrics", "traces", "chat"})
-HEAVY_ROLES: frozenset[str] = frozenset({"code_change", "synthesizer", "critic", "postmortem"})
 
 DEFAULT_FAST_ORDER: tuple[LlmProviderName, ...] = ("groq", "nvidia", "ollama")
 DEFAULT_HEAVY_ORDER: tuple[LlmProviderName, ...] = ("nvidia", "groq", "ollama")
@@ -135,6 +136,7 @@ class LlmRouter:
         rate_limiter: RateLimiter | None = None,
         cache: ResponseCache | None = None,
         circuit_breaker: CircuitBreaker | None = None,
+        registry: ModelRegistry | None = None,
         mode: str | None = None,
         allow_cloud_llm_default: bool | None = None,
         max_retries: int = 2,
@@ -142,6 +144,8 @@ class LlmRouter:
         max_backoff_seconds: float = 8.0,
         cache_ttl_seconds: int = 300,
         default_token_budget: int = 32_000,
+        cooldown_seconds: float | None = None,
+        enable_discovery: bool = True,
         sleep_fn: Callable[[float], None] | None = None,
     ) -> None:
         self.mode = (mode or os.getenv("LLM_MODE") or "ollama").strip().lower()
@@ -163,12 +167,24 @@ class LlmRouter:
 
         self.rate_limiter = rate_limiter or InMemoryRateLimiter(requests_per_minute=60)
         self.cache = cache or InMemoryResponseCache()
+        self._defer_to_circuit_breaker = (
+            circuit_breaker is not None and registry is None and cooldown_seconds is None
+        )
         self.circuit_breaker = circuit_breaker or CircuitBreaker()
+        if registry is not None:
+            self.registry = registry
+            self.registry.set_adapters(self.adapters)
+        else:
+            self.registry = ModelRegistry(
+                adapters=self.adapters,
+                cooldown_seconds=cooldown_seconds,
+            )
         self.max_retries = max(0, max_retries)
         self.base_backoff_seconds = base_backoff_seconds
         self.max_backoff_seconds = max_backoff_seconds
         self.cache_ttl_seconds = cache_ttl_seconds
         self.default_token_budget = default_token_budget
+        self.enable_discovery = enable_discovery
         self._sleep = sleep_fn or time.sleep
         self._budgets: dict[str, TokenBudget] = {}
         self._lock = threading.Lock()
@@ -280,6 +296,7 @@ class LlmRouter:
         custom_redaction_patterns: Sequence[str] = (),
         budget_id: str | None = None,
         use_cache: bool = True,
+        exclude_models: set[tuple[str, str]] | None = None,
     ) -> LlmResponse:
         """Execute a redacted, policy-checked, rate-limited, cached, retried LLM call."""
         clean_org = request.org_id.strip()
@@ -299,41 +316,68 @@ class LlmRouter:
         if budget is not None:
             budget.ensure_available(estimated=1)
 
-        candidates = self.candidate_providers(
+        candidates, cloud_blocked_any = self.registry.resolve_candidates(
             safe_request.role_name,
             allow_cloud_llm=effective_allow_cloud,
+            mode=self.mode,
+            adapters=self.adapters,
+            explicit_model=safe_request.model,
+            exclude=exclude_models,
+            include_cooling_down=self._defer_to_circuit_breaker,
         )
-        if not candidates:
-            raise CloudLlmBlockedError()
+
+        if not candidates and not (
+            self.enable_discovery and self.mode != "recorded" and safe_request.model is None
+        ):
+            if cloud_blocked_any and not effective_allow_cloud:
+                raise CloudLlmBlockedError()
 
         last_error: Exception | None = None
         prompt_hash = safe_request.prompt_hash()
+        attempted_pairs: set[tuple[str, str]] = set(exclude_models or ())
+        pending_switch_from: (
+            tuple[LlmProvider, str, ModelSwitchReason, int | None, str] | None
+        ) = None
 
-        for provider_name in candidates:
+        def _execute_candidate(
+            provider_name: LlmProviderName,
+            model_name: str,
+            *,
+            allow_retries: bool,
+        ) -> LlmResponse | None:
+            nonlocal last_error, pending_switch_from
             adapter = self.adapters.get(provider_name)
             if adapter is None:
-                continue
+                return None
             if not effective_allow_cloud and adapter.is_cloud:
                 last_error = CloudLlmBlockedError(
                     f"Cloud provider '{provider_name}' blocked for org '{clean_org}'"
                 )
-                continue
+                return None
             if not adapter.is_configured():
-                continue
+                return None
             if not self.circuit_breaker.allow(provider_name):
                 last_error = LlmProviderError(
                     f"Circuit open for provider '{provider_name}'",
                     provider=provider_name,
                     retryable=True,
                 )
-                continue
+                pending_switch_from = (
+                    provider_name,
+                    model_name,
+                    "provider_error",
+                    None,
+                    "Circuit breaker open",
+                )
+                return None
 
+            effective_model = model_name or adapter.default_model
             cache_key = build_cache_key(
                 org_id=clean_org,
                 provider=provider_name,
                 role_name=safe_request.role_name,
                 prompt_hash=prompt_hash,
-                model=safe_request.model or adapter.default_model,
+                model=effective_model,
             )
             if use_cache:
                 cached_resp = self.cache.get(cache_key)
@@ -359,15 +403,70 @@ class LlmRouter:
                     safe_request,
                     None,
                     provider=provider_name,
-                    model=safe_request.model or adapter.default_model,
+                    model=effective_model,
                     status="rate_limited",
                 )
-                continue
+                reason = self.registry.record_failure(
+                    provider_name,
+                    effective_model,
+                    role=safe_request.role_name,
+                    status_code=429,
+                    error="Rate limit exceeded",
+                    retry_after_seconds=rl_decision.retry_after_seconds,
+                )
+                pending_switch_from = (
+                    provider_name,
+                    effective_model,
+                    reason,
+                    429,
+                    "Rate limit exceeded",
+                )
+                return None
 
-            for attempt in range(self.max_retries + 1):
+            if pending_switch_from is not None:
+                from_prov, from_mod, sw_reason, sw_status, sw_detail = pending_switch_from
+                self.registry.record_switch(
+                    role=safe_request.role_name,
+                    from_provider=from_prov,
+                    from_model=from_mod,
+                    to_provider=provider_name,
+                    to_model=effective_model,
+                    reason=sw_reason,
+                    status_code=sw_status,
+                    detail=sw_detail,
+                    investigation_id=safe_request.investigation_id,
+                )
+                pending_switch_from = None
+
+            model_req = (
+                safe_request
+                if model_name == (safe_request.model or "")
+                else LlmRequest(
+                    role_name=safe_request.role_name,
+                    messages=safe_request.messages,
+                    org_id=safe_request.org_id,
+                    model=model_name or None,
+                    temperature=safe_request.temperature,
+                    max_tokens=safe_request.max_tokens,
+                    timeout_seconds=safe_request.timeout_seconds,
+                    response_format_json=safe_request.response_format_json,
+                    investigation_id=safe_request.investigation_id,
+                    metadata=safe_request.metadata,
+                )
+            )
+
+            max_attempts = (self.max_retries + 1) if allow_retries else 1
+            for attempt in range(max_attempts):
                 try:
-                    response = adapter.complete(safe_request)
+                    response = adapter.complete(model_req)
                     self.circuit_breaker.record_success(provider_name)
+                    self.registry.record_success(
+                        provider_name,
+                        response.model or effective_model,
+                        role=safe_request.role_name,
+                        tokens=response.usage.total_tokens,
+                        latency_ms=response.latency_ms,
+                    )
                     if budget is not None:
                         budget.consume(response.usage.total_tokens)
                     if use_cache:
@@ -382,15 +481,33 @@ class LlmRouter:
                     return response
                 except LlmProviderError as exc:
                     last_error = exc
-                    self.circuit_breaker.record_failure(provider_name)
+                    is_retired_code = exc.status_code in {404, 410}
+                    if not is_retired_code:
+                        self.circuit_breaker.record_failure(provider_name)
                     self._record_usage(
                         safe_request,
                         None,
                         provider=provider_name,
-                        model=safe_request.model or adapter.default_model,
+                        model=effective_model,
                         status=f"error_{exc.status_code or 'transport'}",
                     )
-                    if not exc.retryable or attempt >= self.max_retries:
+                    if is_retired_code or not exc.retryable or attempt >= max_attempts - 1:
+                        reason = self.registry.record_failure(
+                            provider_name,
+                            effective_model,
+                            role=safe_request.role_name,
+                            status_code=exc.status_code,
+                            is_timeout=getattr(exc, "is_timeout", False),
+                            error=str(exc),
+                            retry_after_seconds=exc.retry_after_seconds,
+                        )
+                        pending_switch_from = (
+                            provider_name,
+                            effective_model,
+                            reason,
+                            exc.status_code,
+                            str(exc),
+                        )
                         break
                     delay = (
                         exc.retry_after_seconds
@@ -402,6 +519,48 @@ class LlmRouter:
                     )
                     if delay > 0:
                         self._sleep(min(delay, self.max_backoff_seconds))
+            return None
+
+        for provider_name, model_name in candidates:
+            attempted_pairs.add((provider_name, model_name))
+            resp = _execute_candidate(provider_name, model_name, allow_retries=True)
+            if resp is not None:
+                return resp
+
+        if self.enable_discovery and self.mode != "recorded" and safe_request.model is None:
+            discovered = self.registry.discover_and_verify(
+                role=safe_request.role_name,
+                allow_cloud_llm=effective_allow_cloud,
+                exclude=attempted_pairs,
+                custom_redaction_patterns=custom_redaction_patterns,
+                timeout_seconds=safe_request.timeout_seconds,
+            )
+            if discovered is not None:
+                disc_provider, disc_model = discovered
+                if pending_switch_from is not None:
+                    from_prov, from_mod, _, sw_status, sw_detail = pending_switch_from
+                else:
+                    from_prov, from_mod, sw_status, sw_detail = (
+                        "local",
+                        "exhausted",
+                        None,
+                        f"Configured models exhausted for role '{safe_request.role_name}'",
+                    )
+                self.registry.record_switch(
+                    role=safe_request.role_name,
+                    from_provider=from_prov,
+                    from_model=from_mod,
+                    to_provider=disc_provider,
+                    to_model=disc_model,
+                    reason="exhausted_discovered",
+                    status_code=sw_status,
+                    detail=sw_detail,
+                    investigation_id=safe_request.investigation_id,
+                )
+                pending_switch_from = None
+                disc_resp = _execute_candidate(disc_provider, disc_model, allow_retries=False)
+                if disc_resp is not None:
+                    return disc_resp
 
         if last_error is not None:
             raise last_error

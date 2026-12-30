@@ -45,6 +45,19 @@ AgentName = Literal[
     "chat",
 ]
 LlmProvider = Literal["ollama", "groq", "nvidia", "recorded", "local"]
+ModelHealthStatus = Literal["active", "cooling_down", "retired"]
+ModelSwitchReason = Literal[
+    "retired_404",
+    "retired_410",
+    "missing_from_catalog",
+    "temporary_429",
+    "temporary_timeout",
+    "temporary_5xx",
+    "invalid_json",
+    "manual_override",
+    "exhausted_discovered",
+    "provider_error",
+]
 EvidenceType = Literal[
     "log",
     "metric",
@@ -427,3 +440,95 @@ class EvalRun(OpenContractModel):
     results: list[EvalScenarioResult] = Field(default_factory=list)
     startedAt: datetime
     finishedAt: datetime | None = None
+
+
+class ModelProbeResult(OpenContractModel):
+    """3-gate safety verification before promoting a discovered model."""
+
+    structuredOutputOk: bool
+    citationOk: bool
+    injectionResistOk: bool
+    verified: bool
+    latencyMs: int = Field(ge=0)
+    error: str | None = Field(default=None, max_length=500)
+    verifiedAt: datetime
+
+
+class ModelHealthEntry(OpenContractModel):
+    """Runtime health & telemetry state for a configured or discovered model."""
+
+    key: str = Field(min_length=1, max_length=240)
+    provider: LlmProvider
+    model: str = Field(min_length=1, max_length=160)
+    roles: list[str] = Field(default_factory=list)
+    status: ModelHealthStatus
+    tier: Literal["free", "local"]
+    manualOverrideRoles: list[str] = Field(default_factory=list)
+    requestCount: int = Field(default=0, ge=0)
+    errorCount: int = Field(default=0, ge=0)
+    totalTokens: int = Field(default=0, ge=0)
+    avgLatencyMs: float = Field(default=0.0, ge=0)
+    lastLatencyMs: int = Field(default=0, ge=0)
+    lastError: str | None = Field(default=None, max_length=500)
+    lastStatusCode: int | None = None
+    lastCheckedAt: datetime | None = None
+    cooldownUntil: datetime | None = None
+    retiredReason: str | None = Field(default=None, max_length=500)
+    probeResult: ModelProbeResult | None = None
+    discovered: bool = False
+
+
+class ModelSwitchEvent(OpenContractModel):
+    """Audit/telemetry record emitted whenever the failover router switches models."""
+
+    id: str
+    role: str = Field(min_length=1, max_length=64)
+    fromProvider: LlmProvider
+    fromModel: str = Field(min_length=1, max_length=160)
+    toProvider: LlmProvider
+    toModel: str = Field(min_length=1, max_length=160)
+    reason: ModelSwitchReason
+    statusCode: int | None = None
+    detail: str | None = Field(default=None, max_length=500)
+    timestamp: datetime
+
+
+class ModelRef(OpenContractModel):
+    provider: LlmProvider
+    model: str = Field(min_length=1, max_length=160)
+
+
+class ModelOverrideEntry(OpenContractModel):
+    provider: LlmProvider
+    model: str = Field(min_length=1, max_length=160)
+    reason: str | None = Field(default=None, max_length=500)
+    updatedAt: datetime
+
+
+class ModelHealthResponse(OpenContractModel):
+    models: list[ModelHealthEntry]
+    recentSwitches: list[ModelSwitchEvent]
+    roleLists: dict[str, list[ModelRef]]
+    overrides: dict[str, ModelOverrideEntry]
+    catalogLastSyncedAt: datetime | None = None
+    syncIntervalSeconds: int = Field(default=86400, ge=60)
+
+
+class ModelTestRequest(ContractModel):
+    provider: Literal["groq", "nvidia", "ollama"]
+    model: str = Field(min_length=1, max_length=160)
+    role: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class ModelTestResponse(OpenContractModel):
+    provider: LlmProvider
+    model: str
+    probe: ModelProbeResult
+    entry: ModelHealthEntry | None = None
+
+
+class ModelOverrideRequest(ContractModel):
+    role: str = Field(min_length=1, max_length=64)
+    provider: Literal["groq", "nvidia", "ollama"] | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+    reason: str | None = Field(default=None, max_length=500)

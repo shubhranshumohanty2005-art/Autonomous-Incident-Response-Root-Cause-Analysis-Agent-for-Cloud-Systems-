@@ -21,6 +21,7 @@ from .nvidia import NvidiaAdapter
 from .ollama import OllamaAdapter
 from .rate_limiter import InMemoryRateLimiter, RateLimitDecision, RateLimiter, RedisRateLimiter
 from .recorded import RecordedAdapter
+from .registry import ModelRegistry, is_free_chat_candidate, parse_model_chain
 from .router import CircuitBreaker, LlmRouter, TokenBudget, UsageLogEntry
 from .structured import StructuredOutputResult, complete_structured, extract_json_object
 
@@ -40,6 +41,7 @@ __all__ = [
     "LlmResponse",
     "LlmRouter",
     "LlmUsage",
+    "ModelRegistry",
     "NvidiaAdapter",
     "OllamaAdapter",
     "RateLimitDecision",
@@ -56,5 +58,7 @@ __all__ = [
     "build_cache_key",
     "complete_structured",
     "extract_json_object",
+    "is_free_chat_candidate",
+    "parse_model_chain",
     "parse_retry_after",
 ]

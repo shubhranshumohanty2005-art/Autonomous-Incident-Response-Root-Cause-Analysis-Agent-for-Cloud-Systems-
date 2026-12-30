@@ -24,12 +24,14 @@ class LlmProviderError(RuntimeError):
         status_code: int | None = None,
         retry_after_seconds: float | None = None,
         retryable: bool = True,
+        is_timeout: bool = False,
     ) -> None:
         super().__init__(message)
         self.provider = provider
         self.status_code = status_code
         self.retry_after_seconds = retry_after_seconds
         self.retryable = retryable
+        self.is_timeout = is_timeout
 
 
 class CloudLlmBlockedError(LlmProviderError):
@@ -154,3 +156,8 @@ class LlmProviderAdapter(ABC):
 
     @abstractmethod
     def complete(self, request: LlmRequest) -> LlmResponse: ...
+
+    def list_models(self, *, timeout_seconds: float = 10.0) -> list[dict[str, Any]]:
+        """Query the provider's live model catalog (empty by default for mock/test adapters)."""
+        _ = timeout_seconds
+        return []
