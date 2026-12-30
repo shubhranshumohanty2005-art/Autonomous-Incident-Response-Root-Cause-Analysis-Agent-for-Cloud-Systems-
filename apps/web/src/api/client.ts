@@ -434,6 +434,13 @@ export const apiClient = {
     return request<TotpSetupResponse>('/auth/totp/setup', { method: 'POST' });
   },
 
+  async cancelTotp(): Promise<{ cancelled: true; invalidatedPending?: boolean }> {
+    if (env.useMocks) return (await getMockAdapter()).cancelTotp();
+    return request<{ cancelled: true; invalidatedPending?: boolean }>('/auth/totp/cancel', {
+      method: 'POST',
+    });
+  },
+
   async confirmTotp(code: string): Promise<TotpConfirmResponse> {
     if (env.useMocks) return (await getMockAdapter()).confirmTotp(code);
     return request<TotpConfirmResponse>('/auth/totp/confirm', {

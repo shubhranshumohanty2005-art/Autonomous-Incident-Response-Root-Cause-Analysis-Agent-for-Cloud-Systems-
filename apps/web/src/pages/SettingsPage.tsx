@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   Laptop,
   Lock,
@@ -18,9 +20,12 @@ import {
   Users,
 } from 'lucide-react';
 import type { ApiKey, Role } from '@opspilot/shared';
+import { TotpQrCode } from '@/components/auth/TotpQrCode';
+import { apiClient } from '@/api/client';
 import {
   useApiKeysQuery,
   useAuditLogsQuery,
+  useCancelTotpMutation,
   useConfirmTotpMutation,
   useCreateApiKeyMutation,
   useKillSwitchQuery,
@@ -74,10 +79,12 @@ export function SettingsPage() {
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [killReason, setKillReason] = useState('');
 
-  // One-time TOTP setup state (cleared strictly once dismissed!)
+  // One-time TOTP setup state (held strictly in memory; cleared on confirm, cancel, tab switch, or unmount!)
   const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
   const [totpConfirmCode, setTotpConfirmCode] = useState('');
+  const [showManualKey, setShowManualKey] = useState(false);
   const [recoveryCodesOnce, setRecoveryCodesOnce] = useState<string[] | null>(null);
+  const hasPendingTotpRef = useRef(false);
 
   // Audit hash-chain verification result
   const [chainResult, setChainResult] = useState<AuditChainVerifyResponse | null>(null);
@@ -95,8 +102,25 @@ export function SettingsPage() {
   const toggleKillSwitch = useToggleKillSwitchMutation();
   const auditQuery = useAuditLogsQuery(isAdmin);
   const setupTotp = useSetupTotpMutation();
+  const cancelTotp = useCancelTotpMutation();
   const confirmTotp = useConfirmTotpMutation();
   const verifyChain = useVerifyAuditChainMutation();
+
+  hasPendingTotpRef.current = Boolean(totpSetup);
+
+  // Clear secret and invalidate any unconfirmed server-side secret when leaving Settings
+  useEffect(() => {
+    return () => {
+      if (hasPendingTotpRef.current) {
+        hasPendingTotpRef.current = false;
+        void apiClient.cancelTotp().catch(() => undefined);
+      }
+      setTotpSetup(null);
+      setTotpConfirmCode('');
+      setShowManualKey(false);
+      setRecoveryCodesOnce(null);
+    };
+  }, []);
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Laptop; adminOnly?: boolean }> = [
     { id: 'totp', label: 'Authenticator (TOTP)', icon: Smartphone },
@@ -122,12 +146,23 @@ export function SettingsPage() {
     );
   };
 
+  const clearPendingTotp = (invalidateOnServer: boolean) => {
+    if (invalidateOnServer && totpSetup) {
+      hasPendingTotpRef.current = false;
+      cancelTotp.mutate();
+    }
+    setTotpSetup(null);
+    setTotpConfirmCode('');
+    setShowManualKey(false);
+  };
+
   const handleStartTotp = () => {
+    setShowManualKey(false);
+    setTotpConfirmCode('');
+    setRecoveryCodesOnce(null);
     setupTotp.mutate(undefined, {
       onSuccess: (res) => {
         setTotpSetup(res);
-        setTotpConfirmCode('');
-        setRecoveryCodesOnce(null);
       },
     });
   };
@@ -138,9 +173,11 @@ export function SettingsPage() {
     confirmTotp.mutate(cleaned, {
       onSuccess: (res) => {
         const codes = res.recoveryCodes ?? totpSetup?.recoveryCodes ?? [];
+        hasPendingTotpRef.current = false;
         setRecoveryCodesOnce(codes.length > 0 ? codes : null);
         setTotpSetup(null);
         setTotpConfirmCode('');
+        setShowManualKey(false);
       },
     });
   };
@@ -196,7 +233,12 @@ export function SettingsPage() {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                if (tab === 'totp' && t.id !== 'totp' && totpSetup) {
+                  clearPendingTotp(true);
+                }
+                setTab(t.id);
+              }}
               className={`inline-flex items-center gap-2 rounded-t-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                 active
                   ? 'border-accent text-accent bg-accent-soft/40'
@@ -254,53 +296,69 @@ export function SettingsPage() {
                   <div className="flex items-start gap-2 text-xs text-warn">
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
-                      <strong>Shown once:</strong> Add this URI or manual key to your authenticator
-                      app before confirming. It will never be displayed again after closing.
+                      <strong>Shown once:</strong> Scan this QR code in Google Authenticator,
+                      Microsoft Authenticator, 1Password, or Authy before confirming. It is
+                      generated locally in your browser and never sent to any external service.
                     </span>
                   </div>
 
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                        otpauth:// Provisioning URI
-                      </span>
-                      <div className="mt-1 flex items-center gap-2 rounded-lg border border-border bg-surface-sunken p-2.5">
-                        <code
-                          data-testid="totp-otpauth-uri"
-                          className="font-mono text-[11px] text-fg flex-1 break-all"
-                        >
-                          {totpSetup.otpauthUri}
-                        </code>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => copyText(totpSetup.otpauthUri, 'otpauth URI')}
-                        >
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          Copy URI
-                        </Button>
-                      </div>
-                    </div>
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+                    <TotpQrCode value={totpSetup.otpauthUri} size={240} margin={4} />
 
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                        Manual Base32 Key
-                      </span>
-                      <div className="mt-1 flex items-center gap-2 rounded-lg border border-border bg-surface-sunken p-2.5">
-                        <code
-                          data-testid="totp-manual-key"
-                          className="font-mono text-xs font-bold tracking-wider text-accent flex-1 break-all"
-                        >
-                          {totpSetup.manualEntryKey}
-                        </code>
+                    <div className="flex-1 space-y-3 text-xs w-full">
+                      <div className="space-y-1 text-fg-secondary leading-relaxed">
+                        <p className="font-semibold text-fg">
+                          1. Open your authenticator app and scan the QR code.
+                        </p>
+                        <p>
+                          Compatible with Google Authenticator, Microsoft Authenticator, and any
+                          RFC 6238 app (6-digit code, 30-second rotation).
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
                         <Button
+                          type="button"
                           variant="secondary"
                           size="sm"
-                          onClick={() => copyText(totpSetup.manualEntryKey, 'Manual key')}
+                          onClick={() => setShowManualKey((prev) => !prev)}
                         >
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          Copy Key
+                          {showManualKey ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                              Hide key
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              Show key
+                            </>
+                          )}
                         </Button>
+
+                        {showManualKey && (
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                              Manual Base32 Key (Fallback)
+                            </span>
+                            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sunken p-2.5">
+                              <code
+                                data-testid="totp-manual-key"
+                                className="font-mono text-xs font-bold tracking-wider text-accent flex-1 break-all"
+                              >
+                                {totpSetup.manualEntryKey}
+                              </code>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => copyText(totpSetup.manualEntryKey, 'Manual key')}
+                              >
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                Copy Key
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -308,13 +366,14 @@ export function SettingsPage() {
                   <div className="pt-3 border-t border-border flex flex-wrap items-end gap-3">
                     <label className="block space-y-1">
                       <span className="text-xs font-medium text-fg">
-                        Confirm 6-digit code from app
+                        2. Confirm 6-digit code from app
                       </span>
                       <Input
                         aria-label="Confirm TOTP 6-digit code"
                         inputMode="numeric"
                         maxLength={6}
                         placeholder="123456"
+                        autoComplete="one-time-code"
                         value={totpConfirmCode}
                         onChange={(e) =>
                           setTotpConfirmCode(e.target.value.replace(/\D/g, '').slice(0, 6))
@@ -335,10 +394,8 @@ export function SettingsPage() {
                     <Button
                       variant="ghost"
                       size="md"
-                      onClick={() => {
-                        setTotpSetup(null);
-                        setTotpConfirmCode('');
-                      }}
+                      loading={cancelTotp.isPending}
+                      onClick={() => clearPendingTotp(true)}
                     >
                       Cancel
                     </Button>

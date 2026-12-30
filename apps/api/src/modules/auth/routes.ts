@@ -215,6 +215,17 @@ export function createAuthRouter(
     res.status(200).json(TotpSetupResponseSchema.parse(result));
   });
 
+  router.post('/totp/cancel', requireAuth, requireCsrf, async (req: Request, res: Response) => {
+    const auth = req.auth!;
+    const result = await authService.cancelTotpSetup({
+      userId: auth.userId,
+      orgId: auth.orgId,
+      ip: getClientIp(req),
+      requestId: req.requestId,
+    });
+    res.status(200).json(result);
+  });
+
   router.post(
     '/totp/confirm',
     requireAuth,

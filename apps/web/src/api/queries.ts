@@ -485,6 +485,12 @@ export function useSetupTotpMutation() {
   });
 }
 
+export function useCancelTotpMutation() {
+  return useMutation({
+    mutationFn: () => apiClient.cancelTotp(),
+  });
+}
+
 export function useConfirmTotpMutation() {
   const setTotpEnabled = useAuthStore((s) => s.setTotpEnabled);
   const addToast = useUiStore((s) => s.addToast);

@@ -811,7 +811,13 @@ export const mockAdapter = {
   },
 
   async setupTotp(): Promise<TotpSetupResponse> {
-    const mockKey = 'JBSWY3DPEHPK3PXP4K7M2Q9R';
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bytes = new Uint8Array(24);
+    globalThis.crypto.getRandomValues(bytes);
+    let mockKey = '';
+    for (const byte of bytes) {
+      mockKey += alphabet[byte % alphabet.length];
+    }
     return {
       otpauthUri: `otpauth://totp/OpsPilot:admin%40opspilot.local?secret=${mockKey}&issuer=OpsPilot&algorithm=SHA1&digits=6&period=30`,
       manualEntryKey: mockKey,
@@ -828,6 +834,10 @@ export const mockAdapter = {
         'OPSP-8N9P-0Q1R',
       ],
     };
+  },
+
+  async cancelTotp(): Promise<{ cancelled: true; invalidatedPending: boolean }> {
+    return { cancelled: true, invalidatedPending: true };
   },
 
   async confirmTotp(code: string): Promise<TotpConfirmResponse> {

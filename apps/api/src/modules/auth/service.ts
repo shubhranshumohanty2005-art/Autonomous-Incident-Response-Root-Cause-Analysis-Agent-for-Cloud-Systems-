@@ -713,6 +713,44 @@ export class AuthService {
     });
   }
 
+  public async cancelTotpSetup(params: {
+    userId: string;
+    orgId: string;
+    ip?: string;
+    requestId?: string;
+  }): Promise<{ cancelled: true; invalidatedPending: boolean }> {
+    const userDoc = await UserModel.findOne({ _id: params.userId, orgId: params.orgId });
+    if (!userDoc) {
+      throw Errors.notFound('User not found', 'USER_NOT_FOUND');
+    }
+
+    const hadPending = Boolean(
+      userDoc.totpPendingSecretEncrypted ||
+        (userDoc.totpPendingRecoveryCodeHashes && userDoc.totpPendingRecoveryCodeHashes.length > 0),
+    );
+    userDoc.totpPendingSecretEncrypted = null;
+    userDoc.totpPendingRecoveryCodeHashes = [];
+    await userDoc.save();
+
+    await recordAudit(
+      {
+        orgId: params.orgId,
+        actorId: params.userId,
+        actorRole: userDoc.role,
+        eventType: 'auth.totp.setup_cancelled',
+        resourceType: 'user',
+        resourceId: params.userId,
+        outcome: 'succeeded',
+        ip: params.ip,
+        requestId: params.requestId,
+        metadata: { invalidatedPending: hadPending },
+      },
+      this.logger,
+    );
+
+    return { cancelled: true, invalidatedPending: hadPending };
+  }
+
   public async confirmTotp(params: {
     userId: string;
     orgId: string;
