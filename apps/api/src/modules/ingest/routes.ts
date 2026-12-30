@@ -17,6 +17,7 @@ import { AlertModel } from '../alerts/model.js';
 import { recordAudit } from '../audit/service.js';
 import { DeploymentModel } from '../deployments/model.js';
 import { toIncidentDto } from '../incidents/model.js';
+import type { NotificationService } from '../notifications/service.js';
 import { createIngestAuthMiddleware } from './auth.js';
 import { correlateAlertIntoIncident } from './correlator.js';
 
@@ -41,6 +42,7 @@ export function createIngestRouter(
   queues: QueueManager,
   logger: Logger,
   socketEmitter?: SocketEmitter,
+  notificationService?: NotificationService,
 ): Router {
   const router = Router();
 
@@ -116,6 +118,7 @@ export function createIngestRouter(
           redis,
           windowSeconds: env.ALERT_CORRELATION_WINDOW_SECONDS,
           cooldownSeconds: env.ALERT_COOLDOWN_SECONDS,
+          notificationService,
         });
 
         if (correlated.created) {

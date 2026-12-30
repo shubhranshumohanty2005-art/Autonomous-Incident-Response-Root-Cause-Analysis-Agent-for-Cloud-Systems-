@@ -2,7 +2,16 @@ import type {
   AgentName,
   KnowledgeCitation,
   LlmProvider,
+  ModelHealthResponse,
+  ModelOverrideRequest,
+  ModelSwitchEvent,
+  ModelTestRequest,
+  ModelTestResponse,
   RiskLevel,
+} from '@opspilot/shared';
+import {
+  ModelHealthResponseSchema,
+  ModelTestResponseSchema,
 } from '@opspilot/shared';
 import { trusted } from 'mongoose';
 import type { Logger } from 'pino';
@@ -12,10 +21,12 @@ import type { SocketEmitter } from '../../sockets/emitter.js';
 import { ActionModel } from '../actions/model.js';
 import { AgentStepModel, toAgentStepDto } from '../agentsteps/model.js';
 import { AlertModel } from '../alerts/model.js';
+import { recordAudit } from '../audit/service.js';
 import { DeploymentModel } from '../deployments/model.js';
 import { EvidenceModel } from '../evidence/model.js';
 import { HypothesisModel } from '../hypotheses/model.js';
 import { IncidentModel, toIncidentDto } from '../incidents/model.js';
+import type { NotificationService } from '../notifications/service.js';
 import { OrganizationModel } from '../organizations/model.js';
 import { PostmortemModel } from '../postmortems/model.js';
 import { ServiceModel } from '../services/model.js';
@@ -116,7 +127,18 @@ export interface AiInvestigateResponse {
     rollbackPlan?: string;
     evidenceIds?: string[];
   } | null;
+  modelSwitches?: ModelSwitchEvent[];
 }
+
+export interface AiKnowledgeIngestResponse {
+  docId?: string;
+  chunkCount: number;
+  orgId?: string;
+}
+
+export type AiRequestResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status?: number; message: string };
 
 export interface AiChatResponse {
   reply: string;
@@ -145,40 +167,58 @@ export class AiServiceBridge {
     private readonly env: AiBridgeEnv,
     private readonly socketEmitter?: SocketEmitter,
     private readonly logger?: Logger,
+    private readonly notificationService?: NotificationService,
   ) {}
 
-  private async postJson<T>(
+  private async requestJson<T>(
+    method: 'GET' | 'POST',
     path: string,
-    body: Record<string, unknown>,
+    body?: Record<string, unknown>,
     options: { timeoutMs?: number; requestId?: string } = {},
-  ): Promise<T | null> {
+  ): Promise<AiRequestResult<T>> {
     const endpoint = `${this.env.AI_SERVICE_URL.replace(/\/$/, '')}${path}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
 
     try {
       const response = await fetch(endpoint, {
-        method: 'POST',
+        method,
         headers: {
-          'Content-Type': 'application/json',
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
           Authorization: `Bearer ${this.env.INTERNAL_SERVICE_TOKEN}`,
           ...(options.requestId ? { 'X-Request-Id': options.requestId } : {}),
         },
-        body: JSON.stringify(body),
+        ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
         signal: controller.signal,
       });
 
       if (!response.ok) {
         this.logger?.warn({ status: response.status, endpoint }, 'AI service returned non-OK status');
-        return null;
+        return {
+          ok: false,
+          status: response.status,
+          message: `AI service returned HTTP ${response.status}`,
+        };
       }
-      return (await response.json()) as T;
+      return { ok: true, data: (await response.json()) as T };
     } catch (err) {
       this.logger?.warn({ err, endpoint }, 'AI service call unavailable');
-      return null;
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'AI service unreachable',
+      };
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  private async postJson<T>(
+    path: string,
+    body: Record<string, unknown>,
+    options: { timeoutMs?: number; requestId?: string } = {},
+  ): Promise<T | null> {
+    const res = await this.requestJson<T>('POST', path, body, options);
+    return res.ok ? res.data : null;
   }
 
   private async getOrgAiSettings(
@@ -574,8 +614,131 @@ export class AiServiceBridge {
     }
     await incident.save();
 
+    for (const sw of result.modelSwitches ?? []) {
+      const safeSw = await redactDataForOrg(params.orgId, sw);
+      await recordAudit(
+        {
+          orgId: params.orgId,
+          actorId: 'ai-router',
+          actorRole: 'system',
+          eventType: 'model.failover.switched',
+          resourceType: 'model',
+          resourceId: `${safeSw.role}:${safeSw.toProvider}:${safeSw.toModel}`,
+          outcome: 'succeeded',
+          requestId: params.requestId,
+          metadata: {
+            incidentId: params.incidentId,
+            switchId: safeSw.id,
+            role: safeSw.role,
+            fromProvider: safeSw.fromProvider,
+            fromModel: safeSw.fromModel,
+            toProvider: safeSw.toProvider,
+            toModel: safeSw.toModel,
+            reason: safeSw.reason,
+            statusCode: safeSw.statusCode ?? null,
+            detail: safeSw.detail ?? null,
+            timestamp: safeSw.timestamp,
+          },
+        },
+        this.logger,
+      );
+
+      await this.notificationService?.notifyModelSwitch({
+        orgId: params.orgId,
+        role: safeSw.role,
+        fromProvider: safeSw.fromProvider,
+        fromModel: safeSw.fromModel,
+        toProvider: safeSw.toProvider,
+        toModel: safeSw.toModel,
+        reason: safeSw.reason,
+        statusCode: safeSw.statusCode ?? null,
+        detail: safeSw.detail,
+        incidentId: params.incidentId,
+      });
+    }
+
     this.socketEmitter?.emitIncidentUpdated(toIncidentDto(incident), previousStatus, params.orgId);
     return result;
+  }
+
+  public async getModelHealth(requestId?: string): Promise<AiRequestResult<ModelHealthResponse>> {
+    const res = await this.requestJson<unknown>('GET', '/internal/models/health', undefined, {
+      timeoutMs: 10_000,
+      requestId,
+    });
+    if (!res.ok) return res;
+    const parsed = ModelHealthResponseSchema.safeParse(res.data);
+    if (!parsed.success) {
+      return { ok: false, message: 'Invalid model health payload returned by AI service' };
+    }
+    return { ok: true, data: parsed.data };
+  }
+
+  public async testModel(
+    payload: ModelTestRequest,
+    requestId?: string,
+  ): Promise<AiRequestResult<ModelTestResponse>> {
+    const res = await this.requestJson<unknown>(
+      'POST',
+      '/internal/models/test',
+      payload as unknown as Record<string, unknown>,
+      { timeoutMs: 30_000, requestId },
+    );
+    if (!res.ok) return res;
+    const parsed = ModelTestResponseSchema.safeParse(res.data);
+    if (!parsed.success) {
+      return { ok: false, message: 'Invalid model test payload returned by AI service' };
+    }
+    return { ok: true, data: parsed.data };
+  }
+
+  public async overrideModel(
+    payload: ModelOverrideRequest,
+    requestId?: string,
+  ): Promise<AiRequestResult<Record<string, unknown>>> {
+    return this.requestJson<Record<string, unknown>>(
+      'POST',
+      '/internal/models/override',
+      payload as unknown as Record<string, unknown>,
+      { timeoutMs: 10_000, requestId },
+    );
+  }
+
+  public async syncModelCatalog(requestId?: string): Promise<AiRequestResult<Record<string, unknown>>> {
+    return this.requestJson<Record<string, unknown>>(
+      'POST',
+      '/internal/models/sync',
+      {},
+      { timeoutMs: 25_000, requestId },
+    );
+  }
+
+  public async ingestKnowledge(params: {
+    orgId: string;
+    docId: string;
+    title: string;
+    service?: string;
+    kind: 'runbook' | 'postmortem' | 'architecture' | 'play_notes';
+    tags: string[];
+    content: string;
+    requestId?: string;
+  }): Promise<AiRequestResult<AiKnowledgeIngestResponse>> {
+    const safeTitle = await redactTextForOrg(params.orgId, params.title);
+    const safeContent = await redactTextForOrg(params.orgId, params.content);
+    return this.requestJson<AiKnowledgeIngestResponse>(
+      'POST',
+      '/internal/knowledge/ingest',
+      {
+        orgId: params.orgId,
+        docId: params.docId,
+        title: safeTitle,
+        ...(params.service ? { service: params.service } : {}),
+        kind: params.kind,
+        tags: params.tags,
+        content: safeContent,
+      },
+      { timeoutMs: 20_000, requestId: params.requestId },
+    );
   }
 
   /** Proxies read-only knowledge search to AI service with mandatory server-side `orgId`. */

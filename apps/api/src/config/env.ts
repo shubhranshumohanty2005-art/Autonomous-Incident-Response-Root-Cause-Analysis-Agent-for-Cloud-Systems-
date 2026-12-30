@@ -114,6 +114,17 @@ const EnvInputSchema = z
     OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
     OTP_MAX_SENDS_PER_HOUR: z.coerce.number().int().min(1).max(20).default(5),
 
+    WEB_APP_URL: z
+      .url()
+      .refine((v) => {
+        const parsed = new URL(v);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      }, 'WEB_APP_URL must be a valid http(s) URL')
+      .default('http://localhost:5173'),
+    NOTIFICATION_DEDUP_SECONDS: z.coerce.number().int().min(1).max(86400).default(900),
+    NOTIFICATION_MAX_PER_HOUR: z.coerce.number().int().min(1).max(1000).default(10),
+    NOTIFICATIONS_ENABLED: BooleanFromEnvSchema.default(true),
+
     REMEDIATION_KILL_SWITCH: BooleanFromEnvSchema.default(false),
     ENFORCE_FOUR_EYES: BooleanFromEnvSchema.default(false),
     APPROVAL_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(15).default(5),
