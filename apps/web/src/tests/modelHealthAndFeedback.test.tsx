@@ -137,7 +137,7 @@ describe('Model Health Registry & Root-Cause Feedback', () => {
   });
 
   it('allows responder to submit wrong feedback + actual root cause without auto-adding to KB', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     seedAuthSession('responder');
     const submitSpy = vi.spyOn(apiClient, 'submitIncidentFeedback');
 

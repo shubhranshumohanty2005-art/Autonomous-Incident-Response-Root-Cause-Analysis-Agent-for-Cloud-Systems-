@@ -1071,7 +1071,7 @@ class ModelRegistry:
                             continue
                         if rec.probe_result is not None and not rec.probe_result.verified:
                             continue
-                    candidates.append((prov, mod_id))  # type: ignore[arg-type]
+                    candidates.append((prov, mod_id))
 
         for prov, mod_id in candidates:
             probe = self.probe_model(
