@@ -19,6 +19,7 @@ import type { QueueManager } from '../../queues/index.js';
 import type { SocketEmitter } from '../../sockets/emitter.js';
 import { recordAudit } from '../audit/service.js';
 import { resolveTotpMasterKey } from '../auth/service.js';
+import type { NotificationService } from '../notifications/service.js';
 import { ensureOrganization, OrganizationModel } from '../organizations/model.js';
 import { UserModel } from '../users/model.js';
 import type { ExecutorClient } from './executorClient.js';
@@ -177,6 +178,7 @@ export class ActionsService {
     private readonly emitter?: SocketEmitter,
     private readonly logger?: Logger,
     private readonly executorClient?: ExecutorClient,
+    private readonly notificationService?: NotificationService,
   ) {}
 
   /** Checks both global env kill switch AND per-org persistent kill switch (with Redis cache). Fails closed on DB error. */
@@ -349,6 +351,16 @@ export class ActionsService {
       },
       this.logger,
     );
+
+    await this.notificationService?.notifyPendingApproval({
+      orgId: params.orgId,
+      actionId: dto.id,
+      incidentId: params.incidentId,
+      actionType: dto.type,
+      service: binding.targetService,
+      risk: dto.risk,
+      rollbackPlan: dto.rollbackPlan,
+    });
 
     return { action: dto, dryRunResult, risk, rollbackPlan, requiredRole, actionHash };
   }

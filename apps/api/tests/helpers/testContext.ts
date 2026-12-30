@@ -13,6 +13,10 @@ import { connectMongo, disconnectMongo } from '../../src/lib/mongo.js';
 import type { StoredSession } from '../../src/middleware/auth.js';
 import type { FirebaseTokenVerifier, VerifiedFirebaseIdentity } from '../../src/modules/auth/firebase.js';
 import type { OtpEmailMessage, OtpMailer } from '../../src/modules/auth/mailer.js';
+import type {
+  NotificationEmailMessage,
+  NotificationMailer,
+} from '../../src/modules/notifications/service.js';
 import { UserModel } from '../../src/modules/users/model.js';
 import type { QueueManager } from '../../src/queues/index.js';
 import type {
@@ -78,6 +82,14 @@ export class CaptureOtpMailer implements OtpMailer {
   }
 }
 
+export class CaptureNotificationMailer implements NotificationMailer {
+  public readonly sent: NotificationEmailMessage[] = [];
+
+  public async sendNotification(message: NotificationEmailMessage): Promise<void> {
+    this.sent.push(message);
+  }
+}
+
 export function buildTestEnv(overrides: Record<string, string> = {}): AppEnv {
   return loadEnv({
     NODE_ENV: 'test',
@@ -108,12 +120,15 @@ export interface TestContext {
   queues: InMemoryQueueManager;
   firebase: FakeFirebaseVerifier;
   mailer: CaptureOtpMailer;
+  notificationMailer: CaptureNotificationMailer;
   app: ReturnType<typeof createApp>;
   createAuthSession: (
     role: Role,
     email?: string,
+    orgId?: string,
   ) => Promise<{
     userId: string;
+    orgId: string;
     email: string;
     role: Role;
     cookie: string;
@@ -166,6 +181,7 @@ export async function createTestContext(
   const queues = new InMemoryQueueManager();
   const firebase = new FakeFirebaseVerifier();
   const mailer = new CaptureOtpMailer();
+  const notificationMailer = new CaptureNotificationMailer();
 
   const app = createApp({
     env,
@@ -174,14 +190,17 @@ export async function createTestContext(
     queues,
     firebaseVerifier: firebase,
     otpMailer: mailer,
+    notificationMailer,
     socketEmitter: options.socketEmitter,
   });
 
   const createAuthSession: TestContext['createAuthSession'] = async (
     role,
     email = `${role}-${randomUUID().slice(0, 6)}@opspilot.test`,
+    orgId = 'org-default',
   ) => {
     const user = await UserModel.create({
+      orgId,
       firebaseUid: `fb-${randomUUID()}`,
       email,
       name: `Test ${role}`,
@@ -207,6 +226,7 @@ export async function createTestContext(
 
     return {
       userId: user._id.toString(),
+      orgId: user.orgId,
       email: user.email,
       role: user.role,
       cookie: `${env.COOKIE_NAME}=${sessionToken}; ${env.CSRF_COOKIE_NAME}=${csrfToken}`,
@@ -229,6 +249,7 @@ export async function createTestContext(
     queues.remediations.length = 0;
     queues.dlq.length = 0;
     mailer.sent.length = 0;
+    notificationMailer.sent.length = 0;
     firebase.tokens.clear();
   };
 
@@ -242,5 +263,17 @@ export async function createTestContext(
     }
   };
 
-  return { mongoServer, env, redis, queues, firebase, mailer, app, createAuthSession, resetDb, close };
+  return {
+    mongoServer,
+    env,
+    redis,
+    queues,
+    firebase,
+    mailer,
+    notificationMailer,
+    app,
+    createAuthSession,
+    resetDb,
+    close,
+  };
 }

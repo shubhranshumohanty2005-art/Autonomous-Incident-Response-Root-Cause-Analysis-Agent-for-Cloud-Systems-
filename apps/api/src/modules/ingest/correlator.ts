@@ -3,6 +3,7 @@ import { trusted, type HydratedDocument } from 'mongoose';
 import type { RedisLike } from '../../lib/redis.js';
 import { AlertModel, type AlertDoc } from '../alerts/model.js';
 import { IncidentModel, type IncidentDoc } from '../incidents/model.js';
+import type { NotificationService } from '../notifications/service.js';
 import { ServiceModel } from '../services/model.js';
 
 const SEVERITY_RANK: Record<Severity, number> = {
@@ -78,6 +79,7 @@ export interface CorrelateAlertOptions {
   redis: RedisLike;
   windowSeconds: number;
   cooldownSeconds: number;
+  notificationService?: NotificationService;
 }
 
 export interface CorrelateAlertResult {
@@ -170,6 +172,17 @@ export async function correlateAlertIntoIncident(
   await redis.set(fpKey, incident._id.toString(), { ex: windowSeconds });
   if (cooldownSeconds > 0) {
     await redis.set(cooldownKey, incident._id.toString(), { ex: cooldownSeconds });
+  }
+
+  if (incident.severity === 'critical' && opts.notificationService) {
+    await opts.notificationService.notifyCriticalIncident({
+      orgId,
+      incidentId: incident._id.toString(),
+      title: incident.title,
+      severity: incident.severity,
+      services: incident.services,
+      summary: incident.summary ?? undefined,
+    });
   }
 
   return { incident, created: true, correlatedBy: 'new' };

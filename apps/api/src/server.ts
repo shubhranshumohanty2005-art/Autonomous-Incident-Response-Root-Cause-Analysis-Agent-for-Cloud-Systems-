@@ -12,6 +12,10 @@ import { AiServiceBridge } from './modules/ai/bridge.js';
 import { AlertModel } from './modules/alerts/model.js';
 import { FirebaseAdminVerifier } from './modules/auth/firebase.js';
 import { createOtpMailer } from './modules/auth/mailer.js';
+import {
+  createNotificationMailer,
+  NotificationService,
+} from './modules/notifications/service.js';
 import type { TypedActionParams } from '@opspilot/shared';
 import { BullMqQueueManager, executeWithDlqFallback } from './queues/index.js';
 import {
@@ -34,10 +38,12 @@ async function main(): Promise<void> {
   const queues = new BullMqQueueManager(env.REDIS_URL);
   const firebaseVerifier = new FirebaseAdminVerifier(env);
   const otpMailer = createOtpMailer(env, logger);
+  const notificationMailer = createNotificationMailer(env, logger);
+  const notificationService = new NotificationService(env, redis, notificationMailer, logger);
 
   const httpServer = createServer();
   const { io, emitter } = attachSocketServer(httpServer, env, redis, logger);
-  const aiBridge = new AiServiceBridge(env, emitter, logger);
+  const aiBridge = new AiServiceBridge(env, emitter, logger, notificationService);
   const executorClient = env.EXECUTOR_SERVICE_TOKEN
     ? new HttpExecutorClient(env, logger)
     : undefined;
@@ -168,6 +174,8 @@ async function main(): Promise<void> {
     queues,
     firebaseVerifier,
     otpMailer,
+    notificationMailer,
+    notificationService,
     socketEmitter: emitter,
     executorClient,
     aiBridge,
