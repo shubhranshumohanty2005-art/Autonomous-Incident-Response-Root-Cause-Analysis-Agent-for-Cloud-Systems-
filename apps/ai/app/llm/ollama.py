@@ -89,6 +89,7 @@ class OllamaAdapter(LlmProviderAdapter):
                 "Ollama request timed out",
                 provider=self.name,
                 retryable=True,
+                is_timeout=True,
             ) from exc
         except httpx.HTTPError as exc:
             raise LlmProviderError(
@@ -124,3 +125,54 @@ class OllamaAdapter(LlmProviderAdapter):
             latency_ms=latency_ms,
             raw_finish_reason=data.get("done_reason"),
         )
+
+    def list_models(self, *, timeout_seconds: float = 10.0) -> list[dict[str, Any]]:
+        """Fetch local models from Ollama ``GET /api/tags``."""
+        url = f"{self._base_url}/api/tags"
+        try:
+            if self._client is not None:
+                resp = self._client.get(url, timeout=timeout_seconds)
+            else:
+                with httpx.Client() as client:
+                    resp = client.get(url, timeout=timeout_seconds)
+        except httpx.TimeoutException as exc:
+            raise LlmProviderError(
+                "Ollama catalog request timed out",
+                provider=self.name,
+                retryable=True,
+                is_timeout=True,
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LlmProviderError(
+                f"Ollama catalog transport error: {type(exc).__name__}",
+                provider=self.name,
+                retryable=True,
+            ) from exc
+
+        if resp.status_code >= 400:
+            raise LlmProviderError(
+                f"Ollama catalog returned HTTP {resp.status_code}",
+                provider=self.name,
+                status_code=resp.status_code,
+                retryable=resp.status_code >= 500 or resp.status_code == 429,
+            )
+
+        payload = resp.json()
+        items = payload.get("models") or []
+        models: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("model") or "").strip()
+            if not name:
+                continue
+            models.append(
+                {
+                    "id": name,
+                    "provider": self.name,
+                    "details": item.get("details") or {},
+                    "size": item.get("size"),
+                    "modified_at": item.get("modified_at"),
+                }
+            )
+        return models

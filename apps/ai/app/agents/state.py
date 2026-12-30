@@ -95,6 +95,7 @@ class InvestigationResult(BaseModel):
     proposedAction: ProposedAction | None = None
     checkpoints: list[InvestigationCheckpoint] = Field(default_factory=list)
     failedAgents: list[str] = Field(default_factory=list)
+    modelSwitches: list[dict[str, Any]] = Field(default_factory=list)
     totalTokens: int = Field(ge=0)
     stepCount: int = Field(ge=0)
 

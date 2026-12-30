@@ -112,6 +112,7 @@ class NvidiaAdapter(LlmProviderAdapter):
                 "NVIDIA request timed out",
                 provider=self.name,
                 retryable=True,
+                is_timeout=True,
             ) from exc
         except httpx.HTTPError as exc:
             raise LlmProviderError(
@@ -152,3 +153,54 @@ class NvidiaAdapter(LlmProviderAdapter):
             latency_ms=latency_ms,
             raw_finish_reason=first.get("finish_reason"),
         )
+
+    def list_models(self, *, timeout_seconds: float = 10.0) -> list[dict[str, Any]]:
+        """Fetch available models from NVIDIA NIM ``GET /models`` without leaking API keys."""
+        if not self.is_configured():
+            raise LlmProviderError(
+                "NVIDIA_API_KEY is not configured",
+                provider=self.name,
+                retryable=False,
+            )
+        headers = {"Authorization": f"Bearer {self._api_key.strip()}"}
+        url = f"{self._base_url}/models"
+        try:
+            if self._client is not None:
+                resp = self._client.get(url, headers=headers, timeout=timeout_seconds)
+            else:
+                with httpx.Client() as client:
+                    resp = client.get(url, headers=headers, timeout=timeout_seconds)
+        except httpx.TimeoutException as exc:
+            raise LlmProviderError(
+                "NVIDIA catalog request timed out",
+                provider=self.name,
+                retryable=True,
+                is_timeout=True,
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LlmProviderError(
+                f"NVIDIA catalog transport error: {type(exc).__name__}",
+                provider=self.name,
+                retryable=True,
+            ) from exc
+
+        if resp.status_code >= 400:
+            raise LlmProviderError(
+                f"NVIDIA catalog returned HTTP {resp.status_code}",
+                provider=self.name,
+                status_code=resp.status_code,
+                retry_after_seconds=parse_retry_after(resp.headers.get("Retry-After")),
+                retryable=resp.status_code == 429 or resp.status_code >= 500,
+            )
+
+        payload = resp.json()
+        items = payload.get("data") or []
+        models: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            entry = {k: v for k, v in item.items() if k not in {"api_key", "authorization"}}
+            entry["id"] = str(item["id"])
+            entry["provider"] = self.name
+            models.append(entry)
+        return models

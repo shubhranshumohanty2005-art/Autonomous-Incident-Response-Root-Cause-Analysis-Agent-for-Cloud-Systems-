@@ -1314,6 +1314,7 @@ class IncidentInvestigator:
 
     def run(self, inp: InvestigationInput) -> InvestigationResult:
         """Execute the compiled LangGraph investigation and return typed results."""
+        switch_offset = len(self.router.registry.get_investigation_switches(inp.incidentId))
         initial_state: GraphState = {
             "inp": inp,
             "evidence": [],
@@ -1329,6 +1330,12 @@ class IncidentInvestigator:
             "step_count": 0,
         }
         final_state: GraphState = self._compiled.invoke(initial_state)
+        switches = [
+            ev.model_dump(mode="json")
+            for ev in self.router.registry.get_investigation_switches(inp.incidentId)[
+                switch_offset:
+            ]
+        ]
         return InvestigationResult(
             orgId=inp.orgId,
             incidentId=inp.incidentId,
@@ -1344,6 +1351,7 @@ class IncidentInvestigator:
             proposedAction=final_state.get("proposed_action"),
             checkpoints=list(final_state.get("checkpoints", [])),
             failedAgents=list(dict.fromkeys(final_state.get("failed_agents", []))),
+            modelSwitches=switches,
             totalTokens=int(final_state.get("total_tokens", 0)),
             stepCount=int(final_state.get("step_count", 0)),
         )

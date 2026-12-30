@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import hashlib
 import hmac
 import logging
 import os
@@ -25,7 +28,12 @@ from app.llm.base import LlmMessage, LlmRequest
 from app.llm.router import LlmRouter
 from app.ml.log_templates import LogTemplateMinerRegistry
 from app.postmortem.generator import PostmortemGenerateInput, generate_draft_postmortem
-from app.rag.chunking import chunk_markdown_file
+from app.rag.chunking import (
+    KnowledgeChunk,
+    KnowledgeKind,
+    chunk_markdown_file,
+    chunk_markdown_text,
+)
 from app.rag.citations import (
     DEFAULT_MIN_SCORE,
     KnowledgeSearchRequest,
@@ -34,14 +42,33 @@ from app.rag.citations import (
     format_search_response,
 )
 from app.rag.retrieve import KnowledgeStore
-from app.schemas.contracts import KnowledgeCitation, Postmortem
+from app.schemas.contracts import (
+    KnowledgeCitation,
+    ModelHealthResponse,
+    ModelOverrideRequest,
+    ModelTestRequest,
+    ModelTestResponse,
+    Postmortem,
+)
 
 logger = logging.getLogger("opspilot.ai.main")
 
 
+async def _catalog_sync_loop(fastapi_app: FastAPI, interval_seconds: int) -> None:
+    """Periodically sync configured LLM provider catalogs in the background."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        router: LlmRouter | None = getattr(fastapi_app.state, "llm_router", None)
+        if router is not None:
+            try:
+                await asyncio.to_thread(router.registry.sync_catalogs)
+            except Exception as exc:
+                logger.warning("periodic model catalog sync failed: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
-    """Optionally bootstrap knowledge/ into Qdrant when AUTO_BOOTSTRAP_KNOWLEDGE=1."""
+    """Optionally bootstrap knowledge/ and sync model catalogs at startup."""
     if os.getenv("AUTO_BOOTSTRAP_KNOWLEDGE") == "1":
         kdir = Path(os.getenv("KNOWLEDGE_DIR", "/app/knowledge"))
         org_id = os.getenv("DEFAULT_ORG_ID", "org-default").strip() or "org-default"
@@ -59,7 +86,28 @@ async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
             )
         except Exception as exc:
             logger.warning("knowledge bootstrap failed: %s", type(exc).__name__)
-    yield
+
+    sync_task: asyncio.Task[None] | None = None
+    if os.getenv("ENABLE_MODEL_CATALOG_SYNC") == "1":
+        router: LlmRouter | None = getattr(fastapi_app.state, "llm_router", None)
+        if router is None:
+            router = LlmRouter()
+            fastapi_app.state.llm_router = router
+        try:
+            await asyncio.to_thread(router.registry.sync_catalogs)
+        except Exception as exc:
+            logger.warning("initial model catalog sync failed: %s", type(exc).__name__)
+        sync_task = asyncio.create_task(
+            _catalog_sync_loop(fastapi_app, router.registry.sync_interval_seconds)
+        )
+
+    try:
+        yield
+    finally:
+        if sync_task is not None:
+            sync_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sync_task
 
 
 app = FastAPI(
@@ -450,3 +498,151 @@ def internal_postmortem_generate(
     """Generate a blameless ``draft`` postmortem strictly from stored incident facts."""
     router = _get_llm_router(request)
     return generate_draft_postmortem(payload, router=router)
+
+
+class KnowledgeIngestRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    orgId: str = Field(min_length=1, max_length=128)
+    docId: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=240)
+    service: str | None = Field(default=None, max_length=64)
+    kind: KnowledgeKind = "play_notes"
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    content: str = Field(min_length=1, max_length=100_000)
+
+
+class KnowledgeIngestResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    ok: bool = True
+    orgId: str
+    docId: str
+    chunkCount: int = Field(ge=0)
+
+
+@app.get(
+    "/internal/models/health",
+    response_model=ModelHealthResponse,
+    dependencies=[Depends(_verify_internal_bearer)],
+)
+def internal_models_health(request: Request) -> ModelHealthResponse:
+    """Return runtime health, switch history, role chains, and overrides."""
+    router = _get_llm_router(request)
+    return router.registry.get_health_snapshot(mode=router.mode)
+
+
+@app.post(
+    "/internal/models/test",
+    response_model=ModelTestResponse,
+    dependencies=[Depends(_verify_internal_bearer)],
+)
+def internal_models_test(
+    payload: ModelTestRequest,
+    request: Request,
+) -> ModelTestResponse:
+    """Run the 3-gate live safety probe against a specified ``(provider, model)``."""
+    router = _get_llm_router(request)
+    probe = router.registry.probe_model(
+        payload.provider,
+        payload.model,
+        role=payload.role,
+        allow_cloud_llm=True,
+    )
+    snapshot = router.registry.get_health_snapshot(mode=router.mode)
+    entry = next(
+        (m for m in snapshot.models if m.provider == payload.provider and m.model == payload.model),
+        None,
+    )
+    return ModelTestResponse(
+        provider=payload.provider,
+        model=payload.model,
+        probe=probe,
+        entry=entry,
+    )
+
+
+@app.post(
+    "/internal/models/override",
+    response_model=ModelHealthResponse,
+    dependencies=[Depends(_verify_internal_bearer)],
+)
+def internal_models_override(
+    payload: ModelOverrideRequest,
+    request: Request,
+) -> ModelHealthResponse:
+    """Set or clear a manual per-role model override."""
+    router = _get_llm_router(request)
+    router.registry.set_override(
+        payload.role,
+        payload.provider,
+        payload.model,
+        reason=payload.reason,
+    )
+    return router.registry.get_health_snapshot(mode=router.mode)
+
+
+@app.post(
+    "/internal/models/sync",
+    response_model=ModelHealthResponse,
+    dependencies=[Depends(_verify_internal_bearer)],
+)
+def internal_models_sync(request: Request) -> ModelHealthResponse:
+    """Trigger an immediate live catalog sync across configured providers."""
+    router = _get_llm_router(request)
+    router.registry.sync_catalogs()
+    return router.registry.get_health_snapshot(mode=router.mode)
+
+
+@app.post(
+    "/internal/knowledge/ingest",
+    response_model=KnowledgeIngestResponse,
+    dependencies=[Depends(_verify_internal_bearer)],
+)
+def internal_knowledge_ingest(
+    payload: KnowledgeIngestRequest,
+    request: Request,
+) -> KnowledgeIngestResponse:
+    """Redact, chunk, and upsert a knowledge document strictly scoped by ``orgId``."""
+    store = _get_knowledge_store(request)
+    clean_doc_id = payload.docId.strip()
+    clean_title = redact_text(payload.title).text.strip() or clean_doc_id
+    clean_content = redact_text(payload.content).text
+    services = [payload.service.strip()] if payload.service and payload.service.strip() else []
+    tags = list(dict.fromkeys(t.strip() for t in payload.tags if t.strip()))
+
+    bundle = chunk_markdown_text(clean_content, f"ingested/{clean_doc_id}.md")
+    normalized_chunks: list[KnowledgeChunk] = []
+    for idx, ch in enumerate(bundle.chunks):
+        digest = hashlib.sha256(
+            f"{clean_doc_id}|{idx}|{ch.heading}|{ch.text}".encode()
+        ).hexdigest()[:10]
+        normalized_chunks.append(
+            KnowledgeChunk(
+                chunk_id=f"{clean_doc_id}::c{idx:03d}::{digest}",
+                doc_id=clean_doc_id,
+                title=clean_title,
+                heading=ch.heading,
+                heading_path=list(ch.heading_path),
+                kind=payload.kind,
+                source_path=f"ingested/{clean_doc_id}.md",
+                services=services or list(ch.services),
+                tags=tags or list(ch.tags),
+                checksum=ch.checksum,
+                text=ch.text,
+                chunk_index=idx,
+                reference=ch.reference,
+            )
+        )
+
+    chunk_count = store.upsert_chunks(
+        normalized_chunks,
+        org_id=payload.orgId,
+        block_poisoned=True,
+    )
+    return KnowledgeIngestResponse(
+        ok=True,
+        orgId=payload.orgId,
+        docId=clean_doc_id,
+        chunkCount=chunk_count,
+    )
